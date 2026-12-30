@@ -73,6 +73,27 @@ details p { white-space: normal; margin: calc(10 * var(--u)) 0; }
 #choices.crew em { margin-top: calc(4 * var(--u)); }
 #choices button[aria-pressed="true"], #party button[aria-pressed="true"] { background: var(--gold); box-shadow: inset 0 calc(-8 * var(--u)) #c48a2b, inset 0 calc(4 * var(--u)) #ffe6a0; outline: calc(3 * var(--u)) solid var(--cream); }
 
+/* Crates and barrels floating in the water. Each button is a window with the waterline along its bottom
+   edge, and the picture bobs up and down inside it. */
+#adrift button { position: absolute; width: calc(120 * var(--u)); height: calc(112 * var(--u)); padding: 0; border: 0; background: none; overflow: hidden; }
+#adrift button::before { content: ""; position: absolute; left: 0; top: calc(4 * var(--u)); width: calc(120 * var(--u)); height: calc(120 * var(--u)); image-rendering: pixelated;
+  background: url("art/crates.png") calc(var(--across) * 100% / 3) calc(var(--down) * 100% / 3) / 400% 400%; animation: bob 1.7s steps(5) infinite alternate; }
+#adrift button::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: calc(5 * var(--u)); opacity: 0.8;
+  background: repeating-linear-gradient(90deg, #d9f2e4 0 calc(15 * var(--u)), transparent calc(15 * var(--u)) calc(20 * var(--u))); animation: lap 2.4s steps(4) infinite alternate; }
+#adrift button:nth-child(1) { left: 54%; top: 55%; }
+#adrift button:nth-child(2) { left: 67%; top: 62%; }
+#adrift button:nth-child(3) { left: 82%; top: 56%; }
+#adrift button:nth-child(4) { left: 59%; top: 79%; }
+#adrift button:nth-child(5) { left: 76%; top: 80%; }
+#adrift button:nth-child(6) { left: 89%; top: 78%; }
+#adrift button:nth-child(2n)::before { animation-duration: 2.1s; animation-delay: -0.9s; }
+#adrift button:nth-child(3n)::before { animation-duration: 1.4s; animation-delay: -0.4s; }
+#adrift button:hover:enabled, #adrift button:focus-visible { filter: brightness(1.25); outline: none; }
+#adrift button:disabled { opacity: 0.6; pointer-events: none; cursor: default; }
+@keyframes bob { from { transform: translateY(0) rotate(-2deg); } to { transform: translateY(calc(13 * var(--u))) rotate(3deg); } }
+@keyframes lap { from { background-position: 0 0; } to { background-position: calc(20 * var(--u)) 0; } }
+@media (prefers-reduced-motion: reduce) { #adrift button::before, #adrift button::after { animation: none; } }
+
 /* The bottom of the page: what is happening and what to do next, then the crew. */
 #deck { display: flex; gap: calc(12 * var(--u)); height: calc(190 * var(--u)); margin-top: calc(10 * var(--u)); }
 #log { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: calc(10 * var(--u)) calc(14 * var(--u)); background: rgba(20, 33, 43, 0.93); border-color: var(--cream); }

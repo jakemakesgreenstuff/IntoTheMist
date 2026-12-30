@@ -218,6 +218,10 @@ function checkData() {
     cells(HOLD).every(([c, r]) => GROWN_HOLD[r][c] === "#") && cells(GROWN_HOLD).length > cells(HOLD).length);
   check("Every Relic is small, with a shape that no other item has", () => noneOf(RELICS.filter(({ shape }) =>
     cells(shape).length > 4 || ITEMS.filter(item => item.shape.join() === shape.join()).length > 1).map(relic => relic.name)));
+  check("Every item has a picture of its own", () => {
+    const looks = [RELIC_LOOK, ...ITEMS.filter(item => item.counts !== "Relic").flatMap(item => item.qualities || (item.cooked ? [item, { name: item.cooked, picture: item.cookedPicture }] : [item]))];
+    return noneOf(looks.filter(({ picture }) => !(picture >= 0 && picture < 64) || looks.filter(other => other.picture === picture).length > 1).map(({ name }) => name));
+  });
   check("Every kind of Food has a shape that no other item has", () => noneOf(FOODS.filter(({ shape }) =>
     ITEMS.filter(item => item.shape.join() === shape.join()).length > 1).map(food => food.name)));
   check("Grog is the same shape as Hops, because it takes their place in the hold", () =>
@@ -1379,6 +1383,48 @@ function checkSailing() {
   });
 }
 
+function checkAdrift() {
+  section = "Crates and barrels in the water";
+  const wreckage = stopWith({ finds: ["Rope", "Planks", "Lamp"], adrift: 100, empties: 2 });
+  const boxes = () => [...document.querySelectorAll("#adrift button")];
+  check("Clicking each one gives what was inside it, once", () => {
+    sailWith();
+    visit(wreckage);
+    if (phase !== "stow" || boxes().length !== 5 || adrift.length !== 5) return "there should be five to open";
+    if (pieces.some(p => p.col === null) || /Rope|Planks|Lamp/.test(message())) return "nothing should be given away before you look";
+    for (const box of [...adrift]) {
+      const before = pieces.length;
+      boxes()[adrift.indexOf(box)].click();
+      if (pieces.length !== before + (box.item ? 1 : 0)) return "the wrong thing was inside";
+      boxes()[adrift.indexOf(box)].click();
+      openContainer(box);
+      if (pieces.length !== before + (box.item ? 1 : 0)) return "it could be opened twice";
+    }
+    return pieces.filter(p => p.col === null).map(p => p.item.name).sort().join() === "Lamp,Planks,Rope" || "something was missing";
+  });
+  check("You are warned once before leaving any unopened, and they don't follow you", () => {
+    sailWith();
+    visit(wreckage);
+    setSail();
+    if (phase !== "stow" || !message().includes("opened everything")) return "there was no warning";
+    setSail();
+    return phase === "choose" && !adrift.length && !boxes().length && document.getElementById("adrift").hidden && !pieces.some(p => p.col === null);
+  });
+  check("There is no warning once they are all open", () => {
+    sailWith();
+    visit(stopWith({ finds: ["Rope"], adrift: 0, empties: 1 }));
+    adrift.forEach(openContainer);
+    setSail();
+    return phase === "choose";
+  });
+  check("Finds are inside about as often as promised", () => {
+    let full = 0;
+    for (let i = 0; i < 1500; i++) { setAdrift(["Rope", "Rope"], { adrift: 65, empties: 1 }); full += adrift.filter(box => box.item).length; }
+    adrift = [];
+    return Math.abs(100 * full / 3000 - 65) < 4 || `${100 * full / 3000}%`;
+  });
+}
+
 function checkTrading() {
   section = "Trading";
   const trader = { name: "Test trader", text: "", trade: { oneOf: SUPPLIES, always: ["Planks", "Rope"] } };
@@ -1594,6 +1640,7 @@ function playVoyage(careful) {
     if (phase === "island") exploreIsland(careful);
     if (phase === "trade") buySupplies();
     if (phase === "stow") {
+      adrift.forEach(openContainer);
       if (lockpicker()) openChest();
       pieces.filter(p => !isFixed(p)).forEach(unstow);
       stowAll();
@@ -1658,7 +1705,7 @@ function runChecks() {
   canvas.setPointerCapture = () => {};   // the real one only works for a real mouse
   checkData();
   if (results.some(result => result.problem)) return "The game's rules weren't checked, because the lists need fixing first.";
-  [checkHold, checkDamage, checkCrew, checkAbilities, checkRecruits, checkScore, checkAreas, checkStrangeThings, checkRelics, checkSailing, checkTrading, checkIslands, checkVoyages].forEach(run => run());
+  [checkHold, checkDamage, checkCrew, checkAbilities, checkRecruits, checkScore, checkAreas, checkStrangeThings, checkRelics, checkSailing, checkAdrift, checkTrading, checkIslands, checkVoyages].forEach(run => run());
   reset();
   return "";
 }

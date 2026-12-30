@@ -29,59 +29,60 @@ const PUMP_SLOWS = 1;
 // you are. Everywhere else in this file, use the plain name, such as "Lamp". What each one does is in game.js.
 // "counts" is the supply that an item counts as. "raw" food makes the crew unhappy, unless a Stove cooks it.
 // "cooked" is what an item is called once it has been cooked.
-// "icon" is the picture used for a supply at the top of the page.
+// "picture" is its place on the sheet art/items.png, which has 8 pictures in each row: 0 to 7, then 8 to 15 and so on.
+// "icon" is the emoji used for a supply at the top of the page.
 // "repairs: true" means the item can mend the hull. It loses one square for each smashed square it mends.
 const ITEMS = [
-  { name: "Water",       color: "#4f8fa8", shape: [".##.", "####", ".##."], icon: "\u{1F4A7}",
+  { name: "Water",       color: "#4f8fa8", picture: 0, shape: [".##.", "####", ".##."], icon: "\u{1F4A7}",
     text: "Fresh barrel water. Yer crew drinks at least two squares each stop. Three dry stops and the voyage ends." },
-  { name: "Planks",      color: "#a9794a", shape: ["####.", ".####"], repairs: true,
+  { name: "Planks",      color: "#a9794a", picture: 1, shape: ["####.", ".####"], repairs: true,
     text: "Sturdy timber. Each square patches one damaged hull square and stops it flooding. Might prove handy ashore too." },
   { name: "Lamp",        color: "#e0b04a", shape: ["##", "#."],
     text: "A steady flame against the dark. Opens the way into the mist, improves your odds in gloomy places, and may reveal hidden things ashore.",
     qualities: [
-      { name: "Tin Lamp", color: "#e0b04a", text: "" },
-      { name: "Storm Lamp", color: "#e6d08f", text: "Shows rocks hidden in fog." },
-      { name: "Beacon Lamp", color: "#fff0b8", text: "Burns through any fog, and dims when trouble waits at a destination." },
+      { name: "Tin Lamp", color: "#e0b04a", picture: 5, text: "" },
+      { name: "Storm Lamp", color: "#e6d08f", picture: 6, text: "Shows rocks hidden in fog." },
+      { name: "Beacon Lamp", color: "#fff0b8", picture: 7, text: "Burns through any fog, and dims when trouble waits at a destination." },
     ] },
-  { name: "Rope",        color: "#c2a878", shape: ["###", "#.#", "##."],
+  { name: "Rope",        color: "#c2a878", picture: 47, shape: ["###", "#.#", "##."],
     text: "Strong and well-tied. Lowers the risk of injury on far-off ground ashore." },
-  { name: "Cannon",      color: "#7b858a", shape: ["#####", ".#.#."], fixed: true,
+  { name: "Cannon",      color: "#7b858a", picture: 3, shape: ["#####", ".#.#."], fixed: true,
     text: "Heavy iron for heavy trouble. Improves your odds in a Ship Battle. Needs cannonballs to fire." },
-  { name: "Chest",       color: "#b8653c", shape: ["####", "####"],
+  { name: "Chest",       color: "#b8653c", picture: 4, shape: ["####", "####"],
     text: "Locked tight. Someone with a talent for locks could open it and see what's inside." },
-  { name: "Hook",        color: "#64a08a", shape: ["..#", "..#", "#.#", "###"],
+  { name: "Hook",        color: "#64a08a", shape: ["..#", "#.#", "###"],
     text: "Lets your crew haul themselves over rocky ground, and it's never used up.",
     qualities: [
-      { name: "Iron Hook", color: "#64a08a", text: "Each rock is twice as risky as open ground." },
-      { name: "Steel Grapple", color: "#93b7bf", text: "Rocks are no riskier than open ground." },
-      { name: "Wraith Hook", color: "#b7a5e3", text: "Rocks are no riskier than open ground, and ravines can be hopped without Planks." },
+      { name: "Iron Hook", color: "#64a08a", picture: 50, text: "Each rock is twice as risky as open ground." },
+      { name: "Steel Grapple", color: "#93b7bf", picture: 12, text: "Rocks are no riskier than open ground." },
+      { name: "Wraith Hook", color: "#b7a5e3", picture: 13, text: "Rocks are no riskier than open ground, and ravines can be hopped without Planks." },
     ] },
-  { name: "Spyglass",    color: "#d3954f", shape: ["#####", "#...."],
+  { name: "Spyglass",    color: "#d3954f", shape: ["##..", "####"],
     text: "Peer through the mist. While it's in the hold, you can see what waits at each destination.",
     qualities: [
-      { name: "Brass Spyglass", color: "#d3954f", text: "Shows roughly how dangerous it is." },
-      { name: "Silver Spyglass", color: "#bcc7cd", text: "Shows roughly how dangerous it is, and what you might find." },
-      { name: "Gold Spyglass", color: "#efc93f", text: "Shows exactly how dangerous it is, and what you might find." },
+      { name: "Brass Spyglass", color: "#d3954f", picture: 8, text: "Shows roughly how dangerous it is." },
+      { name: "Silver Spyglass", color: "#bcc7cd", picture: 9, text: "Shows roughly how dangerous it is, and what you might find." },
+      { name: "Gold Spyglass", color: "#efc93f", picture: 10, text: "Shows exactly how dangerous it is, and what you might find." },
     ] },
-  { name: "Cannonballs", color: "#5f6f86", shape: [".##", "###"],
+  { name: "Cannonballs", color: "#5f6f86", picture: 51, shape: [".##", "###"],
     text: "Iron shot for a cannon. Useless alone, and one set is used up in each battle." },
-  { name: "Pump",        color: "#c98b6b", shape: [".#.", ".#.", "###"],
+  { name: "Pump",        color: "#c98b6b", picture: 52, shape: [".#.", ".#.", "###"],
     text: "While it's in the hold, damage takes longer to flood and the water spreads more slowly. It won't mend the hole, though. One is enough." },
-  { name: "Hammock",     color: "#9fb36b", shape: ["#.#", "###"], fixed: true,
+  { name: "Hammock",     color: "#9fb36b", picture: 53, shape: ["#.#", "###"], fixed: true,
     text: "A place to sleep. Every sailor who needs one must have one, or you can't set sail." },
-  { name: "Raw Chicken", color: "#e3b7a0", shape: [".#", "##"], counts: "Food", raw: true, cooked: "Cooked Chicken",
+  { name: "Raw Chicken", color: "#e3b7a0", picture: 17, shape: [".#", "##"], counts: "Food", raw: true, cooked: "Cooked Chicken", cookedPicture: 24,
     text: "Cook it beside a Stove. Eaten raw, it makes the whole crew unhappy until the next stop." },
-  { name: "Raw Pork",    color: "#e59aa0", shape: ["####", "#..#"], counts: "Food", raw: true, cooked: "Cooked Pork",
+  { name: "Raw Pork",    color: "#e59aa0", picture: 62, shape: ["####", "#..#"], counts: "Food", raw: true, cooked: "Cooked Pork", cookedPicture: 25,
     text: "Cook it beside a Stove. Eaten raw, it makes the whole crew unhappy until the next stop." },
-  { name: "Raw Goat",    color: "#d08d84", shape: ["#..", "###", "#.#"], counts: "Food", raw: true, cooked: "Goat Curry",
+  { name: "Raw Goat",    color: "#d08d84", picture: 63, shape: ["#..", "###", "#.#"], counts: "Food", raw: true, cooked: "Goat Curry", cookedPicture: 26,
     text: "Cook it beside a Stove. Eaten raw, it makes the whole crew unhappy until the next stop." },
-  { name: "Hops",        color: "#a4c24a", shape: ["#", "#"],
+  { name: "Hops",        color: "#a4c24a", picture: 55, shape: ["#", "#"],
     text: "Fresh and bitter. With a Cask and some Water aboard, they can be brewed into Grog." },
-  { name: "Cask",        color: "#8f6b45", shape: ["##.", "###"],
+  { name: "Cask",        color: "#8f6b45", picture: 21, shape: ["##.", "###"],
     text: "Brews Grog from Hops and 2 squares of Water. It's never used up." },
-  { name: "Grog",        color: "#e0a640", shape: ["#", "#"],
+  { name: "Grog",        color: "#e0a640", picture: 22, shape: ["#", "#"],
     text: "Share it out to make the whole crew happy until the end of the next stop, whatever is bothering them. That stop needs 2 squares less Water." },
-  { name: "Stove",       color: "#a7a3b8", shape: ["#"], fixed: true,
+  { name: "Stove",       color: "#a7a3b8", picture: 23, shape: ["#"], fixed: true,
     text: "Cooks any raw Food touching it, which takes one stop. Cooked food goes twice as far, and lifts the whole crew's mood." },
 ];
 
@@ -90,18 +91,18 @@ const ITEMS = [
 // it is in ITEMS, because it needs a Stove. Add a new Food by adding a line, with a shape nothing else has.
 const FOOD_ICON = "\u{1F356}";
 const FOODS = [
-  { name: "Salt Pork",     color: "#c9605a", shape: ["##.", ".##"], text: "Mostly salt. The pork is a rumour." },
-  { name: "Hardtack",      color: "#d9b679", shape: ["###"], text: "A biscuit that has outlived three captains." },
-  { name: "Limes",         color: "#a9c94f", shape: ["##"], text: "Keeps the scurvy off, and the faces sour." },
-  { name: "Cheese",        color: "#f0c64a", shape: ["#.", "##"], text: "It was a different colour when you bought it." },
-  { name: "Bananas",       color: "#efd95c", shape: ["#.", "#.", "##"], text: "Unlucky aboard, so they say. Delicious, though." },
-  { name: "Salt Cod",      color: "#a9bcc4", shape: ["####"], text: "Stiff as a plank, and nearly as tasty." },
-  { name: "Coconuts",      color: "#a87c55", shape: ["#.", "##", ".#"], text: "Good eating, once somebody finds the hammer." },
-  { name: "Turnips",       color: "#c79bc0", shape: ["###", ".#."], text: "Nobody asked for turnips." },
-  { name: "Pineapple",     color: "#e8a83e", shape: [".#.", "###", ".#."], text: "Fit for a king. He'll be missing it by now." },
-  { name: "Sausages",      color: "#b9614a", shape: ["##..", ".###"], text: "One long string. Don't ask what's in the middle." },
-  { name: "Pickled Eggs",  color: "#d5d59a", shape: ["###", "##."], text: "The jar is older than the cook." },
-  { name: "Mystery Pie",   color: "#cf9257", shape: ["###", "###"], text: "The mist isn't the only thing out here that nobody can explain." },
+  { name: "Salt Pork",     color: "#c9605a", picture: 27, shape: ["##.", ".##"], text: "Mostly salt. The pork is a rumour." },
+  { name: "Hardtack",      color: "#d9b679", picture: 28, shape: ["###"], text: "A biscuit that has outlived three captains." },
+  { name: "Limes",         color: "#a9c94f", picture: 29, shape: ["##"], text: "Keeps the scurvy off, and the faces sour." },
+  { name: "Cheese",        color: "#f0c64a", picture: 30, shape: ["#.", "##"], text: "It was a different colour when you bought it." },
+  { name: "Bananas",       color: "#efd95c", picture: 31, shape: ["#.", "#.", "##"], text: "Unlucky aboard, so they say. Delicious, though." },
+  { name: "Salt Cod",      color: "#a9bcc4", picture: 32, shape: ["####"], text: "Stiff as a plank, and nearly as tasty." },
+  { name: "Coconuts",      color: "#a87c55", picture: 58, shape: ["#.", "##", ".#"], text: "Good eating, once somebody finds the hammer." },
+  { name: "Turnips",       color: "#c79bc0", picture: 34, shape: ["###", ".#."], text: "Nobody asked for turnips." },
+  { name: "Pineapple",     color: "#e8a83e", picture: 35, shape: [".#.", "###", ".#."], text: "Fit for a king. He'll be missing it by now." },
+  { name: "Sausages",      color: "#b9614a", picture: 57, shape: ["##..", ".###"], text: "One long string. Don't ask what's in the middle." },
+  { name: "Pickled Eggs",  color: "#d5d59a", picture: 59, shape: ["###", "##."], text: "The jar is older than the cook." },
+  { name: "Mystery Pie",   color: "#cf9257", picture: 38, shape: ["###", "###"], text: "The mist isn't the only thing out here that nobody can explain." },
 ];
 ITEMS.push(...FOODS.map(food => ({ ...food, counts: "Food", text: ` Food for the crew, who eat some at every stop.` })));
 
@@ -109,13 +110,13 @@ ITEMS.push(...FOODS.map(food => ({ ...food, counts: "Food", text: ` Food for the
 // it leaves the hold, and its power lasts for the rest of the voyage. Each is only ever found once in a
 // voyage. Everywhere else in this file, "Relic" means a random one that hasn't been found yet, or a
 // Chest if there are none left. What each one does is in game.js, which goes by its name.
-const RELIC_LOOK = { name: "Relic", color: "#8d6bb0", text: "Strange and old. Something about it feels wrong, as if it wants to be somewhere else." };
+const RELIC_LOOK = { name: "Relic", color: "#8d6bb0", picture: 39, text: "Strange and old. Something about it feels wrong, as if it wants to be somewhere else." };
 const RELICS = [
   { name: "Drowned Idol", icon: "\u{1F5FF}", shape: ["#", "#", "#"], power: "Floods spread more slowly." },
-  { name: "Hollow Compass", icon: "\u{1F9ED}", shape: [".#.", "###"], power: "The exact danger of every place is clear, even without a Spyglass." },
+  { name: "Hollow Compass", icon: "\u{1F9ED}", shape: ["#..", "###"], power: "The exact danger of every place is clear, even without a Spyglass." },
   { name: "Black Pearl", icon: "\u26AB", shape: ["##", "##"], power: "Nobody aboard is ever unhappy, or lured by sirens." },
   { name: "Tide Tablet", icon: "\u{1F30A}", shape: [".#", "##", "#."], power: "The hold has grown by a few squares." },
-  { name: "Whispering Bell", icon: "\u{1F514}", shape: ["#..", "###"], power: "The distance multiplier climbs half as fast again at every stop." },
+  { name: "Whispering Bell", icon: "\u{1F514}", shape: [".#.", "###"], power: "The distance multiplier climbs half as fast again at every stop." },
 ];
 ITEMS.push(...RELICS.map(relic => ({ ...relic, counts: "Relic", color: RELIC_LOOK.color, text: RELIC_LOOK.text })));
 const IDOL_SLOWS = 1;    // how many squares less far floods spread each stop with the Drowned Idol
@@ -269,6 +270,8 @@ const LURED = { Happy: 0, Content: 20, Unhappy: 70 };
 //   finds:  item names you can pick up
 //   damage: a list of "collision" (breaks a section of the edge)
 //           or "cannonball" (one hole anywhere, even the middle)
+//   adrift: the finds float in the water, in CONTAINERS to click on. This is the chance that each one is
+//           there at all, as a percentage. "empties" is how many more containers have nothing in them.
 //   recruit: the chance, as a percentage, that someone from CREW offers to join instead of the finds
 //   spin:   true if everything in the hold is thrown into new places
 //   grab:   true if one item is taken from the hold. Bigger items are easier to grab.
@@ -298,6 +301,13 @@ const LURED = { Happy: 0, Content: 20, Unhappy: 70 };
 const THREAT_CHANCE = 40;
 const THREAT_MAX = 2;
 const THREAT_REST = 2;
+// What can float past, and its pictures on the sheet art/crates.png, which has 4 in each row: shut, then open.
+const CONTAINERS = [
+  { name: "crate", shut: 0, open: 1 },
+  { name: "barrel", shut: 2, open: 3 },
+  { name: "bundle", shut: 4, open: 5 },
+];
+const EMPTY_TEXT = ["Empty, and nailed shut from the inside.", "Nothing but seawater.", "Empty. Something has licked it clean.", "Empty, apart from a very small footprint."];
 const EVENTS = [
   // ----- Calm waters -----
   { name: "Quiet Island", areas: [1], called: "{name}", text: "A quiet island. Palm trees, a still beach, and no footprints.",
@@ -316,8 +326,7 @@ const EVENTS = [
     { chance: 40, text: "The reef bites into the hull.", damage: ["collision"] },
   ] },
   { name: "Drifting Crates", areas: [1], called: "Cargo from the {ship}", text: "Crates bobbing on the swell, with no ship in sight.", outcomes: [
-    { chance: 65, text: "You haul the good crates aboard.", finds: ["Food", "Rope", "Pump"] },
-    { chance: 35, text: "Every crate is empty, and nailed shut from the inside." },
+    { chance: 100, text: "They knock against the hull. Click one to see what's inside.", finds: ["Food", "Rope", "Pump"], adrift: 65, empties: 2 },
   ] },
   { name: "Dark Lighthouse", areas: [1], called: "{name}", text: "A lighthouse. Its light went out years ago. Tonight it turns.",
     names: ["Blind Margaret", "The Cold Candle", "Keeper's Folly", "The Last Wick"],

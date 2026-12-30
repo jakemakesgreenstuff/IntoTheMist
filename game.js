@@ -12,12 +12,17 @@ const HOLD_X = 24, HOLD_Y = 143;       // top-left of the hold
 const DOCK_X = 640, DOCK_Y = 50;       // top-left of the cargo area
 const DOCK_COLS = 13, DOCK_ROWS = 12.5; // size of the cargo area in squares
 const OFFER_ROW = 7.5;                 // when trading, your offer goes below this row
+const ADRIFT_ROW = 6;                  // containers float in the water below this row
 const HEX = 36;                        // size of an island hex, from its middle to a corner
 const HEX_COLS = 15, HEX_ROWS = 9;     // the most hexes an island can cover
 const ISLAND_X = 205, ISLAND_Y = 81;   // middle of the island's first hex
+const PICTURE = 32;                    // size of each picture on the sheet of items
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 ctx.scale(SHARPNESS, SHARPNESS);
+const sheet = new Image();              // the pictures of the items
+sheet.onload = () => draw();
+sheet.src = "art/items.png";
 
 let pieces = [];
 let broken = [];                       // smashed hold squares, as [column, row] pairs
@@ -27,6 +32,7 @@ let sailed = [];                       // the names of everyone who has been in 
 let newcomer = null;                   // someone waiting to join, if you stow their Hammock
 let missed = {};                       // stops in a row without each supply
 let phase = "crew";                    // "crew" (picking them), "dock" (loading), "choose" (where to go), "stow" (after an event), "trade", "island" or "over"
+let adrift = [];                       // containers floating in the water, waiting to be opened
 let offers = [];                       // the two events on offer
 let trading = null;                    // what the current trader sells and how, if there is one
 let island = null;                     // the island being explored, if any
@@ -58,6 +64,7 @@ function reset() {
   broken = [];
   leakAge = {};
   pieces = [];
+  adrift = [];
   offers = [];
   stops = areaStops = areaThreats = 0;
   area = distance = 0;
@@ -139,9 +146,9 @@ function foundName(name) {
 // The name, colour and description of an item you already have.
 function looksOf({ item, quality, cooked }) {
   if (item.counts === "Relic") return RELIC_LOOK;
-  if (cooked) return { name: item.cooked, color: "#b5673a", text: `Hot from the Stove. Each square feeds the crew like ${COOKED_WORTH}, and eating it lifts everyone's mood until the next stop.` };
+  if (cooked) return { name: item.cooked, color: "#b5673a", picture: item.cookedPicture, text: `Hot from the Stove. Each square feeds the crew like ${COOKED_WORTH}, and eating it lifts everyone's mood until the next stop.` };
   const version = item.qualities ? item.qualities[quality] : item;
-  return { name: version.name, color: version.color, text: version === item ? item.text : `${item.text} ${version.text}`.trim() };
+  return { name: version.name, color: version.color, picture: version.picture, text: version === item ? item.text : `${item.text} ${version.text}`.trim() };
 }
 
 // The best version of an item in the hold: 0 for none, then 1, 2 or 3.
@@ -197,7 +204,8 @@ function unstow(piece) {
   const bottom = phase === "trade" && piece.trader ? OFFER_ROW - 1 : DOCK_ROWS;
   const sameSide = pieces.filter(p => p !== piece && p.col === null &&
     (phase !== "trade" || p.trader === piece.trader));
-  piece.dock = freeSpot(piece, sameSide, top, bottom);
+  // Keep clear of anything floating in the water, if there is room.
+  piece.dock = adrift.length && freeSpot(piece, sameSide, top, ADRIFT_ROW) || freeSpot(piece, sameSide, top, bottom);
   if (piece.dock) return;
 
   // Too crowded: lay this side out again, biggest first.
@@ -588,6 +596,11 @@ function setSail() {
     return;
   }
   if (warnSupplies()) return;
+  if (adrift.some(box => !box.opened) && !warned) {
+    warned = true;
+    say("You haven't opened everything in the water. Press again to leave the rest behind.");
+    return;
+  }
   let news = "";
   if (newcomer) {
     news = hasBed ? `${newcomer.name} joins the crew. ` : `${newcomer.name} stays behind. `;
@@ -1057,6 +1070,7 @@ function sufferCurse() {
 function nextLeg(justVisited) {
   drag = null;
   warned = false;
+  adrift = [];
   let rescue = "";
   if (stopsToSink() === 0) {
     const hero = !shipSaved && whoManages("savesShip");
@@ -1210,7 +1224,8 @@ function visit(event) {
   const loose = damageHull(damage);
   const taken = outcome.grab ? grabItem() : "";
   if (outcome.spin) loose.push(...spinHold());
-  finds.forEach(name => addCargo(name));
+  if (outcome.adrift) setAdrift(finds, outcome);
+  else finds.forEach(name => addCargo(name));
 
   let report = `${news}${titleOf(event)}: ${boost}${text}${nuisance}`;
   if (broken.length > brokenBefore) report += ` Squares smashed: ${broken.length - brokenBefore}.`;
@@ -1223,13 +1238,13 @@ function visit(event) {
   } else if (recruit) {
     newcomer = recruit;
     report += ` One of them, ${recruit.name}, wants to join you. ${abilityOf(recruit)}. Stow their Hammock to take them along.`;
-  } else if (finds.length) report += ` Found: ${finds.map(foundName).join(", ")}.`;
+  } else if (finds.length && !adrift.length) report += ` Found: ${finds.map(foundName).join(", ")}.`;
 
   if (danger) report += ` +${danger} points for the danger.`;
 
-  if (loose.length || finds.length || outcome.spin) {
+  if (loose.length || finds.length || adrift.length || outcome.spin) {
     phase = "stow";
-    report += " Stow what you can before you sail on.";
+    if (!adrift.length) report += " Stow what you can before you sail on.";
   } else {
     report += " " + nextLeg(event);
   }
@@ -1237,6 +1252,19 @@ function visit(event) {
   draw();
 }
 
+// Leave containers floating in the water, some with a find in them and some empty.
+function setAdrift(finds, { adrift: chance, empties = 0 }) {
+  const contents = [...finds.map(name => Math.random() * 100 < chance ? name : null), ...Array(empties).fill(null)];
+  adrift = contents.map(item => ({ kind: pickRandom(CONTAINERS), item, opened: false, order: Math.random() })).sort((a, b) => a.order - b.order);
+}
+
+function openContainer(box) {
+  if (box.opened || phase !== "stow") return;
+  box.opened = true;
+  if (box.item) addCargo(box.item);
+  say(`You open the ${box.kind.name}. ${box.item ? `Found: ${foundName(box.item)}. Stow what you can before you sail on.` : pickRandom(EMPTY_TEXT)}`);
+  draw();
+}
 // The milder troubles: cargo used up, someone hurt, or someone unhappy. Returns what to tell the player.
 function sufferNuisance(outcome, losses) {
   let report = "";
@@ -1326,6 +1354,27 @@ function drawChoices() {
   if (picking) CREW.forEach((person, i) => box.children[i].setAttribute("aria-pressed", crew.includes(person)));
 }
 
+// The containers bobbing in the water. style.css places them and makes them move.
+function drawAdrift() {
+  const water = document.getElementById("adrift");
+  water.hidden = phase !== "stow" || !adrift.length;
+  if (water.shown !== adrift) {
+    water.shown = adrift;
+    water.replaceChildren(...adrift.map(box => {
+      const button = document.createElement("button");
+      button.addEventListener("click", () => openContainer(box));
+      return button;
+    }));
+  }
+  adrift.forEach((box, i) => {
+    const button = water.children[i], picture = box.opened ? box.kind.open : box.kind.shut;
+    button.disabled = box.opened;
+    button.title = box.opened ? `An open ${box.kind.name}` : `Open the ${box.kind.name}`;
+    button.setAttribute("aria-label", button.title);
+    button.style.setProperty("--across", picture % 4);
+    button.style.setProperty("--down", Math.floor(picture / 4));
+  });
+}
 // Show a tile for each crew member, and the button that sends them ashore. On an island,
 // clicking a tile picks who to send.
 function drawParty() {
@@ -1526,7 +1575,7 @@ function drawRoute() {
 
 function drawIsland() {
   // Words go on last, so that they stay sharp when the picture is turned into big pixels.
-  const words = [];
+  const words = [], pictures = [];
   const label = (...word) => words.push(word);
   const write = (text, x, y, size, color) => {
     ctx.fillStyle = color;
@@ -1578,6 +1627,10 @@ function drawIsland() {
   chestsSeen().forEach(({ hex, open, hidden, cache, pickup }) => {
     if (pickup && open) return;
     const [x, y] = hexCentre(hex);
+    if (!open && !cache && sheet.complete && sheet.naturalWidth) {
+      pictures.push([ITEMS.find(item => item.name === (pickup || "Chest")).picture, x, y, PICTURE * 1.5]);
+      return;
+    }
     ctx.fillStyle = pickup ? ITEMS.find(item => item.name === pickup).color : open ? "#b7a489" : cache ? "#8fc3d9" : hidden ? "#e8d06a" : "#b8653c";
     ctx.fillRect(x - 27, y - 15, 54, 30);
     ctx.strokeStyle = INK;
@@ -1601,6 +1654,7 @@ function drawIsland() {
     label(person.name[0], x, y, 17, "#101a1d");
   });
   pixelate();
+  pictures.forEach(picture => drawPicture(...picture));
   words.forEach(word => write(...word));
   title(`${titleOf(island.event)}   (found: ${island.loot.map(foundName).join(", ") || "nothing yet"})`, HOLD_X, 28);
 }
@@ -1789,20 +1843,53 @@ function drawPiece(p) {
     if (!has(c + 1, r)) ctx.fillRect(l + CELL - 6, t, 6, CELL);
   });
   outline(list, x, y, 4, "#101a1d");
-  drawLabel(p);
+  drawFace(p);
 }
 
-// An item's name, in the middle of its longest row of squares without a gap.
-function drawLabel(p) {
-  const [x, y] = position(p);
+// Draw one picture from the sheet, with its middle at x, y.
+function drawPicture(number, x, y, size) {
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(sheet, number % 8 * PICTURE, Math.floor(number / 8) * PICTURE, PICTURE, PICTURE, x - size / 2, y - size / 2, size, size);
+}
+
+// The longest row of squares without a gap, leaving out any that are taken.
+function longestRun(shape, taken = []) {
   let best = { len: 0 };
-  p.shape.forEach((line, r) => {
-    for (const run of line.matchAll(/#+/g)) if (run[0].length > best.len) best = { len: run[0].length, r, c: run.index };
+  shape.forEach((line, r) => {
+    const open = [...line].map((ch, c) => taken.some(([a, b]) => a === c && b === r) ? "." : ch).join("");
+    for (const run of open.matchAll(/#+/g)) if (run[0].length > best.len) best = { len: run[0].length, r, c: run.index };
   });
+  return best;
+}
+
+// Where an item's picture and name go, counted in squares. The picture is big if the shape has a block of
+// 2 by 2 squares, and the name goes beside it if there are two squares in a row left over.
+function layoutOf(shape) {
+  const has = ([c, r]) => shape[r]?.[c] === "#";
+  const block = ([c, r]) => [[c, r], [c + 1, r], [c, r + 1], [c + 1, r + 1]];
+  const all = cells(shape), blocks = all.map(block).filter(squares => squares.every(has));
+  const spots = (blocks.length ? blocks : all.map(square => [square])).map(squares => ({ squares, name: longestRun(shape, squares) }));
+  const best = spots.reduce((a, b) => b.name.len > a.name.len ? b : a);
+  const width = shape[0].length, height = shape.length, half = blocks.length ? 1 : 0.5;
+  const alone = best.name.len < 2;
+  const middle = alone && all.length === width * height ? [width / 2, height / 2] : [best.squares[0][0] + half, best.squares[0][1] + half];
+  return { middle, big: blocks.length > 0, name: alone ? null : best.name };
+}
+
+// An item's picture and name. Until the pictures have loaded there is only the name.
+function drawFace(p) {
+  const [x, y] = position(p), { name, picture } = looksOf(p);
+  const ready = sheet.complete && sheet.naturalWidth > 0;
+  const layout = ready ? layoutOf(p.shape) : { name: longestRun(p.shape) };
+  if (ready) drawPicture(picture, x + layout.middle[0] * CELL, y + layout.middle[1] * CELL, PICTURE * (layout.big ? PIXEL : 1.25));
+  if (layout.name) drawLabel(name, x, y, layout.name);
+}
+
+// Some words in the middle of a row of squares.
+function drawLabel(name, x, y, best) {
   ctx.fillStyle = "#101a1d";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  const { name } = looksOf(p);
   const fitted = (lines, most) => {
     let size = most;
     do { ctx.font = `bold ${size--}px ${FONT}`; }
@@ -1821,13 +1908,14 @@ function draw() {
   ctx.clearRect(0, 0, BOARD_W, BOARD_H);
   showTip(null);
   drawChoices();
+  drawAdrift();
   drawParty();
   drawSupplies();
   drawPowers();
   drawScore();
   if (island) { drawIsland(); return; }
   if (phase === "crew") { title(`Choose your crew: ${crew.length} of ${CREW_SIZE}`, DOCK_X, 32); return; }     // the title screen has no boat
-  const titles = { dock: "Dock", choose: "Where to?", stow: "Cargo to stow", trade: "Trader's goods", over: "The voyage ends" };
+  const titles = { dock: "Dock", choose: "Where to?", stow: adrift.length ? "Cargo adrift" : "Cargo to stow", trade: "Trader's goods", over: "The voyage ends" };
   title(titles[phase] + (phase === "dock" ? "" : `   (${AREAS[area].name}, ${stops} ${stops === 1 ? "stop" : "stops"} made)`), DOCK_X, 32);
 
   if (phase === "trade") {
@@ -1866,7 +1954,7 @@ function draw() {
 
   pieces.forEach(p => { if (!drag || p !== drag.piece) drawPiece(p); });
   flooded.forEach(([c, r]) => drawWater(HOLD_X + c * CELL, HOLD_Y + r * CELL));
-  if (flooded.length) pieces.forEach(p => { if (p.col !== null && (!drag || p !== drag.piece)) drawLabel(p); });   // keep names readable
+  if (flooded.length) pieces.forEach(p => { if (p.col !== null && (!drag || p !== drag.piece)) drawFace(p); });   // keep them easy to see
 
   if (drag) {
     // Yellow squares will be repaired. Green means it fits here, red means it doesn't.
