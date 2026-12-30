@@ -5,6 +5,8 @@
 const BOARD_W = 1200, BOARD_H = 580;
 const SHARPNESS = 2;                   // draw at this many times the size, so it is never blurry
 const CELL = 42;                       // size of one square
+const INK = "#3a2a1a", RED = "#96291b";  // the map's two pens
+const HAND = '"Segoe Print", "Bradley Hand", "Chalkboard SE", cursive';   // handwriting, for titles
 const HOLD_X = 24, HOLD_Y = 143;       // top-left of the hold
 const DOCK_X = 640, DOCK_Y = 50;       // top-left of the cargo area
 const DOCK_COLS = 13, DOCK_ROWS = 12.5; // size of the cargo area in squares
@@ -27,8 +29,11 @@ let phase = "crew";                    // "crew" (picking them), "dock" (loading
 let offers = [];                       // the two events on offer
 let trading = null;                    // what the current trader sells and how, if there is one
 let island = null;                     // the island being explored, if any
+let threat = null;                      // the event that stays on offer until it is faced, if there is one
+let threatsFrom = 1;                   // how many stops must be made before the next one can turn up
 let keptOffers = null;                 // the events to go back to after opening a Chest
 let area = 0;                          // which of the AREAS the ship is in
+let areaThreats = 0;                   // how many threats have been on offer in this area
 let areaStops = 0;                     // how many events the ship has visited in this area
 let distance = 0;                      // what the stops so far have added to the score multiplier
 let stops = 0;                         // how many events the ship has visited
@@ -37,7 +42,7 @@ let points = {};                       // points earned so far for each kind of 
 let runs = [...loadRuns(), ...RIVALS.map(run => ({ ...run, rival: true }))].sort((a, b) => b.score - a.score).slice(0, BEST_RUNS);                 // the best voyages so far, best first
 let thisRun = null;                    // this voyage's place in the records, once it is over
 let pickedUp = [];                     // the "pickups" already found on this voyage
-let wellFed = false;                   // true if the last meal was cooked, so the next one needs less Food
+let wellFed = false;                   // true if the last meal was cooked, which lifts everyone's mood
 let queasy = false;                    // true if the last meal had raw food in it, which makes everyone unhappy
 let merryUntil = -1;                   // everyone is happy until the end of this stop, thanks to Grog
 let lessThirsty = false;               // true if they have drunk Grog since the last stop, so the next one needs less Water
@@ -53,13 +58,14 @@ function reset() {
   leakAge = {};
   pieces = [];
   offers = [];
-  stops = areaStops = 0;
+  stops = areaStops = areaThreats = 0;
   area = distance = 0;
   crew = [];
   sailed = [];
   newcomer = null;
   island = null;
-  keptOffers = null;
+  keptOffers = threat = null;
+  threatsFrom = 1;
   missed = Object.fromEntries(SUPPLIES.map(name => [name, 0]));
   warned = false;
   shipSaved = false;
@@ -132,7 +138,7 @@ function foundName(name) {
 // The name, colour and description of an item you already have.
 function looksOf({ item, quality, cooked }) {
   if (item.counts === "Relic") return RELIC_LOOK;
-  if (cooked) return { name: item.cooked, color: "#b5673a", text: `Hot from the Stove. After eating some, the crew need ${COOKED_SAVING} squares less at the next stop.` };
+  if (cooked) return { name: item.cooked, color: "#b5673a", text: `Hot from the Stove. Each square feeds the crew like ${COOKED_WORTH}, and eating it lifts everyone's mood until the next stop.` };
   const version = item.qualities ? item.qualities[quality] : item;
   return { name: version.name, color: version.color, text: version === item ? item.text : `${item.text} ${version.text}`.trim() };
 }
@@ -153,6 +159,19 @@ function realFinds(list) {
   return list.map(name => name === "Relic" && left-- <= 0 ? "Chest" : name);
 }
 
+// Pick a kind of Food, and one that isn't aboard already if possible.
+function pickFood(taken = []) {
+  const fresh = FOODS.filter(({ name }) => !taken.includes(name) && !pieces.some(p => p.item.name === name));
+  return pickRandom(fresh.length ? fresh : FOODS).name;
+}
+
+// A list of finds where each "Food" has become a real kind of Food, such as Bananas.
+function nameFoods(list) {
+  const named = [];
+  list.forEach(name => named.push(name === "Food" ? pickFood(named) : name));
+  return named;
+}
+
 // Has this Relic been left on an altar?
 function hasPower(name) {
   return powers.includes(name);
@@ -160,6 +179,7 @@ function hasPower(name) {
 
 // Put a new item in the cargo area. col and row are null until it is stowed in the hold.
 function addCargo(name, trader = false) {
+  if (name === "Food") name = pickFood();
   const item = name === "Relic" ? pickRandom(relicsLeft()) || ITEMS.find(i => i.name === "Chest") : ITEMS.find(i => i.name === name);
   if (item.counts === "Relic") relicsFound.push(item.name);
   const piece = { item, quality: qualityHere(item), cooked: false, shape: item.shape, col: null, row: null, dock: null, trader, locked: false };
@@ -383,15 +403,20 @@ function grabItem() {
   return looksOf(taken).name;
 }
 
-// Is this item a kind of this supply? Raw Chicken counts as Food.
+// Is this item a kind of this supply? Bananas and Raw Chicken both count as Food.
 function countsAs(piece, name) {
   return piece.item.name === name || piece.item.counts === name;
 }
 
-// How many squares of a supply are stowed in the hold.
+// How much one square of this item counts for when the crew eat or drink it.
+function feeds(piece) {
+  return piece.cooked ? COOKED_WORTH : 1;
+}
+
+// How much of a supply is stowed in the hold, in squares. Cooked food counts for more.
 function supply(name) {
   return pieces.filter(p => countsAs(p, name) && p.col !== null)
-    .reduce((n, p) => n + cells(p.shape).length, 0);
+    .reduce((n, p) => n + cells(p.shape).length * feeds(p), 0);
 }
 
 // Use up one square of a supply: cooked first, raw last, and the smallest of each first. Returns the item it came from.
@@ -429,7 +454,7 @@ function hungerAt(stop) {
 
 // How many squares of one supply the crew need at a stop, which is the next one unless you say.
 function neededOf(name, stop = stops + 1) {
-  const saving = name === "Food" && wellFed ? COOKED_SAVING : name === "Water" && lessThirsty ? GROG_SAVING : 0;
+  const saving = name === "Water" && lessThirsty ? GROG_SAVING : 0;
   return Math.max(0, hungerAt(stop) - saving);
 }
 
@@ -446,20 +471,20 @@ function feedCrew() {
   const cook = needed.Food > 0 && supply("Food") >= needed.Food && crew.find(person => Math.random() * 100 < foodSaving(person));
   const eaten = [];
   SUPPLIES.filter(name => !(cook && name === "Food")).forEach(name => {
-    for (let i = 0; i < needed[name] && supply(name); i++) eaten.push(consume(name));
+    for (let left = needed[name]; left > 0 && supply(name); left -= feeds(eaten[eaten.length - 1])) eaten.push(consume(name));
   });
   SUPPLIES.forEach(name => { missed[name] = missing.includes(name) ? missed[name] + 1 : 0; });
   lessThirsty = false;
-  if (!cook) wellFed = eaten.some(piece => piece.cooked);     // a meal from scraps doesn't use up the saving
+  if (!cook) wellFed = eaten.some(piece => piece.cooked);     // a meal from scraps doesn't spoil the mood
 
   queasy = eaten.some(piece => piece.item.raw && !piece.cooked);
 
-  // Food that spent this stop beside the Stove is ready for the next meal.
-  const ready = pieces.filter(p => countsAs(p, "Food") && !p.cooked && !p.trader && besideStove(p));
+  // Raw food that spent this stop beside the Stove is ready for the next meal.
+  const ready = pieces.filter(p => p.item.raw && !p.cooked && !p.trader && besideStove(p));
   ready.forEach(p => { p.cooked = true; });
   return (cook ? `${cook.name} makes a meal from scraps, so no Food is used. ` : "") +
     (missing.length ? `The crew went short of ${missing.join(" and ")}. ` : "") +
-    (!cook && wellFed ? `A cooked meal: the next stop needs ${COOKED_SAVING} less Food. ` : "") +
+    (!cook && wellFed ? "A cooked meal lifts everyone's mood. " : "") +
     (queasy ? "Eating raw food has made everyone unhappy. " : "") +
     (ready.length ? `The Stove has made ${names(ready)}. ` : "");
 }
@@ -486,7 +511,7 @@ function openChest() {
   phase = "stow";
   useUp("Chest");
   const [fewest, most] = CHEST_ITEMS;
-  const found = realFinds(Array.from({ length: fewest + Math.floor(Math.random() * (most - fewest + 1)) }, () => pickRandom(CHEST_LOOT)));
+  const found = nameFoods(realFinds(Array.from({ length: fewest + Math.floor(Math.random() * (most - fewest + 1)) }, () => pickRandom(CHEST_LOOT))));
   found.forEach(name => addCargo(name));
   say(`${person.name} picks the lock. Inside: ${found.map(foundName).join(", ")}. Stow what you can before you sail on.`);
   draw();
@@ -522,14 +547,14 @@ function drinkGrog() {
 }
 
 // Mood depends on whether the item they like is in the hold, and whether they are hurt. Nobody is
-// happy after eating raw food, and everybody is after Grog, which beats everything else.
+// happy after eating raw food, a cooked meal lifts everyone by one step, and Grog beats everything else.
 function moodOf(person) {
   if (stops <= merryUntil) return "Happy";
   const worst = hasPower("Black Pearl") ? "Content" : "Unhappy";
-  if (queasy) return worst;
+  if (queasy || person.gloomyUntil >= stops) return worst;
   const pleased = aboard(person.likes);
-  if (pleased && !person.hurt) return "Happy";
-  return pleased || !person.hurt ? "Content" : worst;
+  const good = (pleased ? 1 : 0) + (person.hurt ? 0 : 1) + (wellFed ? 1 : 0);
+  return good >= 2 ? "Happy" : good ? "Content" : worst;
 }
 
 // Warn once if there are supplies to hand but none in the hold. True means "stop, don't sail yet".
@@ -801,7 +826,7 @@ function openIsland(event, news) {
     places: new Map(), selected: crew.find(person => !person.hurt) || null };
   const last = island.chests[event.island.chests.length - (event.island.ravine ? 2 : 1)];
   last.items = [...last.items, ...bonusItems()];
-  island.chests.forEach(chest => { chest.items = realFinds(chest.items); });
+  island.chests.forEach(chest => { chest.items = nameFoods(realFinds(chest.items)); });
   if (event.island.fog) {
     island.land.forEach(spot => { spot.unseen = true; });
     reveal(island.start);
@@ -1001,7 +1026,9 @@ function closeTrade() {
   pieces.forEach(p => { p.trader = false; });
   const swapped = taking.length ? `Traded ${names(giving)} for ${names(taking)}. ` : "";
   phase = "stow";
-  const curse = taking.length && trading.curse ? sufferCurse() : "";
+  const cursed = taking.length && trading.curse;
+  if (cursed) points.danger += SCORE.curse;
+  const curse = cursed ? `${sufferCurse()}+${SCORE.curse} points for the danger. ` : "";
   const loose = pieces.some(p => p.col === null);
   say(swapped + curse + (loose ? "Stow what you can before you sail on." : nextLeg()));
   draw();
@@ -1048,9 +1075,19 @@ function nextLeg(justVisited) {
     keptOffers = null;
     return rescue + "Two shapes on the horizon. Where to?";
   }
-  const pool = EVENTS.filter(event => (!justVisited || event.name !== justVisited.name) && event.areas.includes(area + 1));
+  const here = EVENTS.filter(event => event.areas.includes(area + 1) && (!justVisited || event.name !== justVisited.name));
+  const make = event => ({ ...giveName(event), roll: Math.random() });
+  const pool = here.filter(event => !event.threat), threats = here.filter(event => event.threat);
+  const slot = offers.indexOf(threat);
   const first = pickRandom(pool);
-  offers = [first, pickRandom(pool.filter(event => event !== first))].map(event => ({ ...giveName(event), roll: Math.random() }));
+  offers = [first, pickRandom(pool.filter(event => event !== first))].map(make);
+  if (threat) {
+    offers[Math.max(0, slot)] = threat;     // it stays where it was, and only the other choice changes
+  } else if (threats.length && stops >= threatsFrom && areaThreats < THREAT_MAX && Math.random() * 100 < THREAT_CHANCE) {
+    threat = make(pickRandom(threats));
+    areaThreats++;
+    offers[Math.floor(Math.random() * 2)] = threat;
+  }
   return rescue + "Two shapes on the horizon. Where to?";
 }
 
@@ -1072,6 +1109,7 @@ function travel() {
   if (phase !== "choose" || !next || missingFor(next).length) return;
   area++;
   areaStops = 0;
+  areaThreats = threat ? 1 : 0;     // one that is still waiting comes along
   say(`You leave ${AREAS[area - 1].name.toLowerCase()} behind and sail into ${next.name.toLowerCase()}. ${nextLeg()}`);
   draw();
 }
@@ -1131,6 +1169,10 @@ function pickOutcome(event) {
 
 function visit(event) {
   drag = null;
+  if (event === threat) {
+    threatsFrom = stops + 1 + THREAT_REST;     // this stop hasn't been counted yet
+    threat = null;
+  }
   stops++;
   areaStops++;
   distance += AREAS[area].distance * (hasPower("Whispering Bell") ? BELL_BOOST : 1);
@@ -1149,9 +1191,13 @@ function visit(event) {
   const danger = Math.round(risk(event) * SCORE.danger);
   points.danger += danger;
   const outcome = pickOutcome(event);
-  const { text, damage = [] } = outcome;
+  const { text } = outcome;
+  const losses = Object.entries(outcome.loses || {});
+  const unpaid = losses.some(([name, amount]) => supply(name) < amount) ? outcome.unpaid || [] : [];
+  const damage = [...(outcome.damage || []), ...unpaid];
+  const nuisance = sufferNuisance(outcome, losses);
   const recruit = outcome.recruit ? findRecruit(outcome.recruit) : null;
-  const finds = recruit ? (recruit.noHammock ? [] : ["Hammock"]) : outcome.finds ? realFinds([...outcome.finds, ...bonusItems()]) : [];
+  const finds = recruit ? (recruit.noHammock ? [] : ["Hammock"]) : outcome.finds ? nameFoods(realFinds([...outcome.finds, ...bonusItems()])) : [];
   const boost = isBoosted(event) ? event.boost.text + " " : "";
   if (boost && event.boost.uses) useUp(event.boost.uses);
   const brokenBefore = broken.length;
@@ -1160,7 +1206,7 @@ function visit(event) {
   if (outcome.spin) loose.push(...spinHold());
   finds.forEach(name => addCargo(name));
 
-  let report = `${news}${titleOf(event)}: ${boost}${text}`;
+  let report = `${news}${titleOf(event)}: ${boost}${text}${nuisance}`;
   if (broken.length > brokenBefore) report += ` Squares smashed: ${broken.length - brokenBefore}.`;
   if (taken) report += ` It takes your ${taken}.`;
   if (outcome.spin) report += " Everything in the hold has moved.";
@@ -1183,6 +1229,38 @@ function visit(event) {
   }
   say(report);
   draw();
+}
+
+// The milder troubles: cargo used up, someone hurt, or someone unhappy. Returns what to tell the player.
+function sufferNuisance(outcome, losses) {
+  let report = "";
+  const lost = losses.map(([name, amount]) => {
+    let gone = 0;
+    while (gone < amount && supply(name)) { consume(name); gone++; }
+    return gone ? `${gone} ${name}` : "";
+  }).filter(Boolean);
+  if (lost.length) report += ` Used up: ${lost.join(" and ")}.`;
+  const healthy = crew.filter(person => !person.hurt);
+  if (outcome.tires && healthy.length) {
+    const victim = pickRandom(healthy);
+    victim.hurt = 2;
+    report += ` ${victim.name} is hurt, and needs to sit out the next stop.`;
+  }
+  if (outcome.gloom) {
+    const victim = pickRandom(crew);
+    victim.gloomyUntil = stops + 1;
+    report += ` ${victim.name} won't say what they saw, and is unhappy until after the next stop.`;
+  }
+  return report;
+}
+
+// What a mild trouble will cost you, or nothing for any other event. Unlike danger, this needs no Spyglass.
+function nuisanceOf(event) {
+  if (!event.threat || event.outcomes.some(outcome => outcome.damage)) return "";
+  return event.outcomes.map(({ loses = {}, unpaid, tires, gloom }) => {
+    const cost = Object.entries(loses).map(([name, amount]) => `${amount} ${name}`).join(" and ");
+    return [cost ? `Costs ${cost}` + (unpaid ? ", or a hole in the hull" : "") : "", tires ? "Someone gets hurt for a stop" : "", gloom ? "Someone ends up unhappy for a stop" : ""].filter(Boolean).join(". ");
+  }).join(". ");
 }
 
 // How likely an event is to damage the ship, as a percentage.
@@ -1307,7 +1385,7 @@ function drawSupplies() {
     const amount = supply(name), left = GRACE_STOPS - missed[name];
     const short = amount < needed;
     const raw = pieces.filter(p => countsAs(p, name) && p.item.raw && !p.cooked && p.col !== null).reduce((n, p) => n + cells(p.shape).length, 0);
-    return [ITEMS.find(item => item.name === name).icon || name, amount, `\u2212${needed}` + (raw ? `, ${raw} raw` : "") + (short ? `, ${plural(Math.max(0, left))} left` : ""), amount <= needed,
+    return [name === "Food" ? FOOD_ICON : ITEMS.find(item => item.name === name).icon || name, amount, `\u2212${needed}` + (raw ? `, ${raw} raw` : "") + (short ? `, ${plural(Math.max(0, left))} left` : ""), amount <= needed,
       `${name}: ${amount} aboard${raw ? `, and ${raw} of it is raw` : ""}. The next stop uses ${needed}.` + (short ? ` ${plural(Math.max(0, left))} left to find enough.` : "")];
   });
   const used = pieces.filter(p => p.col !== null).reduce((n, p) => n + cells(p.shape).length, 0);
@@ -1379,18 +1457,48 @@ function hexAt(x, y) {
 function drawSand(x, y, [c, r]) {
   for (let i = 0; i < 16; i++) {
     const angle = i * 2.4 + c * 1.7 + r * 2.9, reach = (HEX - 9) * Math.sqrt((i + 0.5) / 16);
-    ctx.fillStyle = i % 3 ? "#bda874" : "#f3e9cb";
+    ctx.fillStyle = i % 3 ? "#b99b5e" : "#fbf2d6";
     ctx.fillRect(x + reach * Math.cos(angle), y + reach * Math.sin(angle), 2.5, 2.5);
   }
 }
 
 // The cracks between paving stones.
 function drawPaving(x, y) {
-  ctx.strokeStyle = "#7d8290";
+  ctx.strokeStyle = "#77747f";
   ctx.lineWidth = 2;
   ctx.beginPath();
   [[-25, -10, 25, -10], [-25, 10, 25, 10], [-8, -28, -8, -10], [10, -10, 10, 10], [-14, -10, -14, 10], [2, 10, 2, 29]]
     .forEach(([x1, y1, x2, y2]) => { ctx.moveTo(x + x1, y + y1); ctx.lineTo(x + x2, y + y2); });
+  ctx.stroke();
+}
+
+// Pen marks for the hexes, as lines through points measured from the middle.
+const ROCK_MARK = [[[-20, 13], [-8, -13], [1, 5], [9, -7], [21, 13]], [[-8, -13], [-5, -1], [-9, 6]]];
+const GRASS_MARK = [[[-16, -8], [-13, -2], [-10, -9]], [[8, 9], [11, 15], [14, 8]]];
+const FOG_MARK = [[[-20, -5], [-12, -10], [-4, -5], [4, -1], [12, -5], [18, -9]], [[-14, 9], [-6, 4], [2, 9], [10, 13], [18, 9]]];
+function sketch(x, y, lines, color) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  lines.forEach(line => line.forEach(([px, py], i) => i ? ctx.lineTo(x + px, y + py) : ctx.moveTo(x + px, y + py)));
+  ctx.stroke();
+}
+
+// The planned walk: a dashed red line, with an X where it ends.
+function drawRoute() {
+  if (!island.route || !island.route.length) return;
+  const points = island.route.map(hexCentre), [x, y] = points[points.length - 1];
+  ctx.strokeStyle = RED;
+  ctx.lineWidth = 4;
+  ctx.setLineDash([10, 7]);
+  ctx.beginPath();
+  points.forEach(point => ctx.lineTo(...point));
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(x - 24, y - 24); ctx.lineTo(x + 24, y + 24);
+  ctx.moveTo(x + 24, y - 24); ctx.lineTo(x - 24, y + 24);
   ctx.stroke();
 }
 
@@ -1402,13 +1510,20 @@ function drawIsland() {
     ctx.textBaseline = "middle";
     ctx.fillText(text, x, y);
   };
-  ctx.fillStyle = "#e9dfc7";
-  ctx.font = "20px Georgia";
+  ctx.fillStyle = INK;
+  ctx.font = `bold 19px ${HAND}`;
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
   ctx.fillText(`${titleOf(island.event)}   (found: ${island.loot.map(foundName).join(", ") || "nothing yet"})`, HOLD_X, 30);
 
   const onRoute = new Set((island.route || []).map(hexKey));
+  // Shallow water around the coast.
+  [[HEX + 13, "rgba(70, 125, 135, 0.22)"], [HEX + 6, "#a9c4b8"]].forEach(([size, color]) => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    island.land.forEach(({ hex }) => { const [x, y] = hexCentre(hex); ctx.moveTo(x + size, y); ctx.arc(x, y, size, 0, 2 * Math.PI); });
+    ctx.fill();
+  });
   island.land.forEach(({ hex, rock, ravine, bridged, unseen, paved }, key) => {
     const [x, y] = hexCentre(hex);
     ctx.beginPath();
@@ -1418,26 +1533,37 @@ function drawIsland() {
     }
     const field = !unseen && fieldAt(hex);
     const sand = !unseen && !rock && !ravine && !field && !paved && isShore(hex);
-    ctx.fillStyle = onRoute.has(key) ? "#ffb52e" : unseen ? "#93a3a6" : rock ? "#4a5457" : bridged ? "#a9794a" : ravine ? "#0b1214"
-      : isAltar(hex) ? "#54467a" : paved ? "#a9adb8" : field ? (field.crossed ? "#6d7a58" : field.kind.color) : sand ? "#d9cba3" : "#5f7f56";
+    ctx.fillStyle = onRoute.has(key) ? "#f2cb6c" : unseen ? "#d3d0c8" : rock ? "#8d8070" : bridged ? "#a9794a" : ravine ? "#2c2018"
+      : isAltar(hex) ? "#54467a" : paved ? "#bfbdc6" : field ? (field.crossed ? "#b3b184" : field.kind.color) : sand ? "#ecd9a4" : "#a3b47c";
     ctx.fill();
+    ctx.strokeStyle = "rgba(58, 42, 26, 0.45)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    if (unseen) sketch(x, y, FOG_MARK, "#8f8c88");
+    else if (rock) sketch(x, y, ROCK_MARK, INK);
+    else if (!ravine && !bridged && !paved && !field && !sand && !onRoute.has(key)) sketch(x, y, GRASS_MARK, "#66783f");
     if (sand && !onRoute.has(key)) drawSand(x, y, hex);
     if (paved && !unseen && !isAltar(hex) && !onRoute.has(key)) drawPaving(x, y);
     if (isAltar(hex) && !unseen) label("Altar", x, y, 17, onRoute.has(key) ? "#101a1d" : "#e8dcff");
     if (field && !field.crossed) label(field.kind.icon, x, y, 24, "#101a1d");
   });
 
+  drawRoute();
+
   // The boat waits next to the landing hex.
   const [startX, startY] = hexCentre(island.start);
-  ctx.fillStyle = "#3b3027";
+  ctx.fillStyle = "#7a5230";
   ctx.fillRect(HOLD_X, startY - 26, startX - HEX - HOLD_X, 52);
-  label("Boat", (HOLD_X + startX - HEX) / 2, startY, 17, "#e9dfc7");
+  label("Boat", (HOLD_X + startX - HEX) / 2, startY, 17, "#fff6dc");
 
   chestsSeen().forEach(({ hex, open, hidden, cache, pickup }) => {
     if (pickup && open) return;
     const [x, y] = hexCentre(hex);
-    ctx.fillStyle = pickup ? ITEMS.find(item => item.name === pickup).color : open ? "#6b5a4c" : cache ? "#8fc3d9" : hidden ? "#e8d06a" : "#b8653c";
+    ctx.fillStyle = pickup ? ITEMS.find(item => item.name === pickup).color : open ? "#b7a489" : cache ? "#8fc3d9" : hidden ? "#e8d06a" : "#b8653c";
     ctx.fillRect(x - 27, y - 15, 54, 30);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x - 27, y - 15, 54, 30);
     label(pickup ? pickup : open ? "Empty" : cache ? "Cache" : "Chest", x, y, 16, "#101a1d");
   });
 
@@ -1448,9 +1574,9 @@ function drawIsland() {
     const x = hx + 21 * Math.cos(angle), y = hy + 21 * Math.sin(angle);
     ctx.beginPath();
     ctx.arc(x, y, 13, 0, 2 * Math.PI);
-    ctx.fillStyle = person.hurt ? "#e0705f" : person === island.selected ? "#ffffff" : "#c9d6d0";
+    ctx.fillStyle = person.hurt ? "#e0705f" : person === island.selected ? "#ffffff" : "#f5e9c9";
     ctx.fill();
-    ctx.strokeStyle = person === island.selected ? "#e0705f" : "#101a1d";
+    ctx.strokeStyle = person === island.selected ? RED : INK;
     ctx.lineWidth = person === island.selected ? 3 : 1.5;
     ctx.stroke();
     label(person.name[0], x, y, 15, "#101a1d");
@@ -1512,12 +1638,14 @@ function dangerWord(event) {
 function eventCard(event) {
   const spyglass = levelOf("Spyglass");
   const exact = spyglass >= 3 || hasPower("Hollow Compass");
-  const danger = event.trade ? "Swap cargo, square for square" : !spyglass && !exact ? "You need a Spyglass to see the dangers"
+  const danger = nuisanceOf(event) ? nuisanceOf(event) : event.trade ? "Swap cargo, square for square" : !spyglass && !exact ? "You need a Spyglass to see the dangers"
     : !exact ? `Danger: ${dangerWord(event)}`
     : event.island ? `Risk ashore: ${islandRisk(event)}% for each hex walked` : `Chance of damage: ${risk(event)}%`;
   const trouble = levelOf("Lamp") >= 3 && event.outcomes && event.roll !== undefined && pickOutcome(event).damage;
-  return card(titleOf(event), event.text, [trouble ? "The Beacon Lamp dims. Trouble waits here" : "", danger, spyglass >= 2 ? mightHold(event) : ""]
+  const button = card(titleOf(event), event.text, [event.threat ? "It will wait here until you face it" : "", trouble ? "The Beacon Lamp dims. Trouble waits here" : "", danger, spyglass >= 2 ? mightHold(event) : ""]
     .filter(Boolean).join(". "), () => visit(event));
+  button.classList.toggle("threat", Boolean(event.threat));
+  return button;
 }
 
 function position(p) {
@@ -1550,16 +1678,11 @@ function drawWater(x, y) {
   });
 }
 
-function drawPiece(p) {
-  const [x, y] = position(p);
-  const list = cells(p.shape);
-  list.forEach(([c, r]) => {
-    ctx.fillStyle = looksOf(p).color;
-    ctx.fillRect(x + c * CELL, y + r * CELL, CELL, CELL);
-  });
-  // Outline only the outside edges, so it reads as one object.
-  ctx.strokeStyle = "#101a1d";
-  ctx.lineWidth = 3;
+// Trace the outside edges of some squares, so they read as one object.
+function outline(list, x, y, width, color) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineCap = "round";
   ctx.beginPath();
   list.forEach(([c, r]) => {
     const has = (a, b) => list.some(([i, j]) => i === a && j === b);
@@ -1570,6 +1693,53 @@ function drawPiece(p) {
     if (!has(c + 1, r)) { ctx.moveTo(rt, t); ctx.lineTo(rt, b); }
   });
   ctx.stroke();
+  ctx.lineCap = "butt";
+}
+
+// Faint old drawings in the empty sea above the boat: a compass, and something in the water.
+// A serpent at first, only its eye showing in the mist, then tentacles in the deep mist.
+function drawSea() {
+  ctx.save();
+  ctx.globalAlpha = 0.5;
+  ctx.strokeStyle = ctx.fillStyle = INK;
+  ctx.lineWidth = 2;
+  ctx.lineCap = "round";
+  const curve = (...p) => { ctx.beginPath(); ctx.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 4) ctx.quadraticCurveTo(p[i], p[i + 1], p[i + 2], p[i + 3]); ctx.stroke(); };
+  const x = 555, y = 62;
+  ctx.beginPath(); ctx.arc(x, y, 27, 0, 2 * Math.PI); ctx.stroke();
+  for (let i = 0; i < 8; i++) {
+    const angle = i * Math.PI / 4, long = i % 2 ? 22 : 42, at = (a, d) => [x + d * Math.sin(a), y - d * Math.cos(a)];
+    ctx.beginPath(); ctx.moveTo(...at(angle, long)); ctx.lineTo(...at(angle + 0.6, 8)); ctx.lineTo(x, y); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(...at(angle, long)); ctx.lineTo(...at(angle - 0.6, 8)); ctx.lineTo(x, y); ctx.closePath(); ctx.stroke();
+  }
+  if (area === 0) {
+    curve(70, 92, 62, 40, 88, 34, 112, 30, 116, 46, 100, 48, 92, 50, 86, 62, 92, 92);
+    curve(116, 92, 142, 34, 168, 92); curve(128, 92, 142, 56, 156, 92);
+    curve(190, 92, 210, 50, 230, 92); curve(200, 92, 210, 68, 220, 92);
+    curve(250, 92, 262, 70, 284, 62, 276, 74, 288, 80, 272, 80, 268, 92);
+    ctx.beginPath(); ctx.arc(98, 40, 2, 0, 2 * Math.PI); ctx.fill();
+  } else if (area === 1) {
+    curve(110, 66, 170, 18, 230, 66, 170, 108, 110, 66);
+    ctx.beginPath(); ctx.arc(170, 65, 19, 0, 2 * Math.PI); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(170, 65, 5, 17, 0, 0, 2 * Math.PI); ctx.fill();
+  } else {
+    [[80, 1], [150, -1], [215, 1], [285, -1]].forEach(([at, way], i) => {
+      const top = 26 + i % 2 * 12;
+      curve(at - 11, 96, at - 16 * way, 58, at + 6 * way, top, at + 24 * way, top - 12, at + 22 * way, top + 10, at + 12 * way, top + 6, at + 12 * way, top + 12, at - 4 * way, 64, at + 11, 96);
+    });
+  }
+  for (let i = 0; i < 9; i++) curve(48 + i * 30, 98, 55 + i * 30, 92, 62 + i * 30, 98, 70 + i * 30, 104, 78 + i * 30, 98);
+  ctx.restore();
+}
+
+function drawPiece(p) {
+  const [x, y] = position(p);
+  const list = cells(p.shape);
+  list.forEach(([c, r]) => {
+    ctx.fillStyle = looksOf(p).color;
+    ctx.fillRect(x + c * CELL, y + r * CELL, CELL, CELL);
+  });
+  outline(list, x, y, 3, "#101a1d");
   drawLabel(p);
 }
 
@@ -1607,8 +1777,8 @@ function draw() {
   drawPowers();
   drawScore();
   if (island) { drawIsland(); return; }
-  ctx.fillStyle = "#e9dfc7";
-  ctx.font = "20px Georgia";
+  ctx.fillStyle = INK;
+  ctx.font = `bold 19px ${HAND}`;
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
   const titles = { crew: `Choose your crew: ${crew.length} of ${CREW_SIZE}`, dock: "Dock", choose: "Where to?", stow: "Cargo to stow", trade: "Trader's goods", over: "The voyage ends" };
@@ -1616,18 +1786,26 @@ function draw() {
 
   if (phase === "trade") {
     const { cost, paid } = deal();
-    ctx.fillStyle = paid < cost ? "#e0705f" : "#e9dfc7";
+    ctx.fillStyle = paid < cost ? RED : INK;
     ctx.fillText(`Your offer: ${paid}   Cost: ${cost}`, DOCK_X, DOCK_Y + OFFER_ROW * CELL - 14);
   }
 
+  // The sea around the boat, then its hull.
+  drawSea();
+  outline(cells(hold), HOLD_X, HOLD_Y, 38, "rgba(70, 125, 135, 0.28)");
+  outline(cells(hold), HOLD_X, HOLD_Y, 11, INK);
+  outline(cells(hold), HOLD_X, HOLD_Y, 7, "#8d6238");
+
   const flooded = floodedSquares();
+  ctx.fillStyle = "#c2a06a";    // the gaps between the deck squares
+  cells(hold).forEach(([c, r]) => ctx.fillRect(HOLD_X + c * CELL, HOLD_Y + r * CELL, CELL, CELL));
   cells(hold).forEach(([c, r]) => {
     const x = HOLD_X + c * CELL, y = HOLD_Y + r * CELL;
-    square(x, y, isBroken(c, r) ? "#1d363e" : "#3b3027");
+    square(x, y, isBroken(c, r) ? "#8db4bd" : "#dcc08a");
     if (!isBroken(c, r)) return;
     // Older damage gets a brighter, thicker cross.
     const old = leakAge[[c, r]] > 0;
-    ctx.strokeStyle = old ? "#ff6a55" : "#a8443c";
+    ctx.strokeStyle = old ? "#c4210f" : RED;
     ctx.lineWidth = old ? 6 : 3;
     ctx.beginPath();
     ctx.moveTo(x + 14, y + 14); ctx.lineTo(x + CELL - 14, y + CELL - 14);
@@ -1642,7 +1820,7 @@ function draw() {
   if (drag) {
     // Yellow squares will be repaired. Green means it fits here, red means it doesn't.
     const mend = repairTarget();
-    mend.forEach(([c, r]) => square(HOLD_X + c * CELL, HOLD_Y + r * CELL, "#e0b04a"));
+    mend.forEach(([c, r]) => square(HOLD_X + c * CELL, HOLD_Y + r * CELL, "#f0b429"));
     const [col, row] = target();
     const ok = fits(drag.piece, col, row);
     if (!mend.length) cells(drag.piece.shape).forEach(([c, r]) => {
