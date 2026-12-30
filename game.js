@@ -29,7 +29,7 @@ let distance = 0;                      // what the stops so far have added to th
 let stops = 0;                         // how many events the ship has visited
 let shipSaved = false;                 // true once someone has saved the ship from sinking
 let points = {};                       // points earned so far for each kind of risk
-let runs = loadRuns();                 // the best voyages so far, best first
+let runs = [...loadRuns(), ...RIVALS.map(run => ({ ...run, rival: true }))].sort((a, b) => b.score - a.score).slice(0, BEST_RUNS);                 // the best voyages so far, best first
 let thisRun = null;                    // this voyage's place in the records, once it is over
 let warned = false;                    // true once told you are sailing off without supplies
 let drag = null;                       // the item being dragged, if any
@@ -734,7 +734,7 @@ const RUNS_KEY = "into-the-mist-runs";
 function loadRuns() {
   try {
     const saved = JSON.parse(localStorage.getItem(RUNS_KEY));
-    return Array.isArray(saved) ? saved.filter(run => run && Number.isFinite(run.score)) : [];
+    return Array.isArray(saved) ? saved.filter(run => run && Number.isFinite(run.score) && !run.rival) : [];
   } catch { return []; }
 }
 

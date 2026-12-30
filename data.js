@@ -106,6 +106,15 @@ const SCORE = {
 };
 const BEST_RUNS = 10;  // how many voyages the leaderboard keeps
 
+// Voyages played by Claude, for you to beat. They are always in the running for the leaderboard.
+const RIVALS = [
+  { score: 14560, stops: 27, crew: "Claude: Marlow, Pip, Wren", ending: "Sank in the deep mist" },
+  { score: 11680, stops: 22, crew: "Claude: Pip, Sable, Quill", ending: "Sank in the deep mist" },
+  { score: 4468, stops: 17, crew: "Claude: Sable, Bracken, Wren", ending: "Ran out of Food in the mist" },
+  { score: 4086, stops: 13, crew: "Claude: Marlow, Quill, Wren", ending: "Ran out of Food in the deep mist" },
+  { score: 2712, stops: 17, crew: "Claude: Pip, Quill, Bracken", ending: "Ran out of Water in the mist" },
+];
+
 // What waits on the dock at the start, by item name.
 const STARTING_CARGO = ["Water", "Water", "Planks", "Rope", "Cannon",
   "Food", "Cannonballs", "Food"];
