@@ -6,40 +6,50 @@
 <title>Into the Mist</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="game">
+<canvas id="scene" aria-hidden="true"></canvas>
 <main>
   <header>
     <h1>Into the Mist</h1>
     <p id="supplies" hidden></p>
     <p id="hull"></p>
     <p id="score" hidden></p>
+    <details>
+      <summary>How to play</summary>
+      <div>
+        <p>Drag cargo into the hold. Anything edible counts as Food. At every stop the crew use up Food and Water, and more of it the deeper you sail. Three stops without enough of either and the voyage ends.</p>
+        <p>Drag Planks over a red X to repair the hull. Leave it too long and the hold starts to flood, and if it all floods, the ship sinks.</p>
+        <p>Hover over an item, or tap it, to see what it does.</p>
+      </div>
+    </details>
+    <button id="reset">Start again</button>
   </header>
   <div id="board">
     <canvas id="game" width="2400" height="1160"></canvas>
+    <ul id="powers" hidden></ul>
     <div id="choices" hidden></div>
     <div id="result" hidden></div>
+    <div id="best" hidden></div>
     <div id="tip" role="tooltip" hidden><strong></strong><div></div></div>
   </div>
-  <p id="message" role="status"></p>
-  <button id="send" hidden>Send</button>
-  <button id="open" hidden>Open the Chest</button>
-  <button id="brew" hidden>Brew Grog</button>
-  <button id="drink" hidden>Share the Grog</button>
-  <button id="sail">Set sail</button>
-  <button id="reset">Start again</button>
-  <div id="party" hidden></div>
-  <ul id="powers" hidden></ul>
-  <div id="best" hidden></div>
-  <details>
-    <summary>How to play</summary>
-    <p>Drag cargo into the hold. Anything edible counts as Food. At every stop the crew use up Food and Water, and more of it the deeper you sail. Three stops without enough of either and the voyage ends.</p>
-    <p>Drag Planks over a red X to repair the hull. Leave it too long and the hold starts to flood, and if it all floods, the ship sinks.</p>
-    <p>Hover over an item, or tap it, to see what it does.</p>
-  </details>
+  <div id="deck">
+    <div id="log" class="panel">
+      <p id="message" role="status"></p>
+      <div id="actions">
+        <button id="send" hidden>Send</button>
+        <button id="open" hidden>Open the Chest</button>
+        <button id="brew" hidden>Brew Grog</button>
+        <button id="drink" hidden>Share the Grog</button>
+        <button id="sail">Set sail</button>
+      </div>
+    </div>
+    <div id="party" hidden></div>
+  </div>
 </main>
 
-<!-- data.js holds the lists to edit; game.js holds the rules and must come second. -->
+<!-- data.js holds the lists to edit; game.js holds the rules and must come second. scene.js is the moving background. -->
 <script src="data.js"></script>
 <script src="game.js"></script>
+<script src="scene.js"></script>
 </body>
 </html>

@@ -5,8 +5,9 @@
 const BOARD_W = 1200, BOARD_H = 580;
 const SHARPNESS = 2;                   // draw at this many times the size, so it is never blurry
 const CELL = 42;                       // size of one square
-const INK = "#3a2a1a", RED = "#96291b";  // the map's two pens
-const HAND = '"Segoe Print", "Bradley Hand", "Chalkboard SE", cursive';   // handwriting, for titles
+const INK = "#14212b", RED = "#d2402f", CREAM = "#f4e4bd";
+const FONT = '"VT323", "Courier New", monospace';
+const PIXEL = 2.5;                       // the size of the big pixels that pictures are drawn in
 const HOLD_X = 24, HOLD_Y = 143;       // top-left of the hold
 const DOCK_X = 640, DOCK_Y = 50;       // top-left of the cargo area
 const DOCK_COLS = 13, DOCK_ROWS = 12.5; // size of the cargo area in squares
@@ -1355,6 +1356,7 @@ function drawParty() {
     [person.name, `${health}, ${state}`, `Likes: ${person.likes}`, abilityOf(person), person.text]
       .forEach((text, line) => { button.children[line].textContent = text; });
     button.children[1].className = person.hurt ? "hurt" : state === "Happy" ? "happy" : "";
+    button.title = person.text;
     button.disabled = !island;
     button.setAttribute("aria-pressed", Boolean(island) && person === island.selected);
   });
@@ -1411,11 +1413,22 @@ function drawSupplies() {
     const entry = Object.assign(document.createElement("span"), { title: description, className: worry ? "low" : "" });
     entry.setAttribute("aria-label", description);
     entry.setAttribute("role", "img");
-    entry.append(`${icon} ${words} `, Object.assign(document.createElement("small"), { textContent: note ? `(${note})` : "" }));
+    entry.append(pixelIcon(icon), ` ${words} `, Object.assign(document.createElement("small"), { textContent: note ? `(${note})` : "" }));
     return entry;
   };
   box.replaceChildren(...entries.map(show));
   document.getElementById("hull").replaceChildren(...hull.map(show));
+}
+
+// A tiny picture of an emoji, which style.css stretches so that it looks like pixel art.
+function pixelIcon(icon) {
+  const picture = Object.assign(document.createElement("canvas"), { width: 16, height: 16, className: "icon" });
+  const pen = picture.getContext("2d");
+  pen.font = "13px sans-serif";
+  pen.textAlign = "center";
+  pen.textBaseline = "middle";
+  pen.fillText(icon, 8, 9);
+  return picture;
 }
 
 // List the Relics left on an altar, and what each one does.
@@ -1437,7 +1450,8 @@ function drawScore() {
   const times = `x${multiplier().toFixed(1)}`;
   const runRow = (run, i) => [`${i + 1}.`, `${run.stops} stops`, run.ending, run.crew, run.score];
   line.hidden = phase === "crew";
-  line.textContent = `Score: ${score()}   (distance ${times})`;
+  line.textContent = `Score: ${score()}   (${times})`;
+  line.title = "The number in brackets multiplies your score. It grows the further you sail";
   result.hidden = phase !== "over";
   best.hidden = phase !== "crew" || !runs.length;
   if (!best.hidden) best.replaceChildren(heading("h2", "Best voyages"), table(runs.map(runRow)));
@@ -1511,22 +1525,19 @@ function drawRoute() {
 }
 
 function drawIsland() {
-  const label = (text, x, y, size, color) => {
+  // Words go on last, so that they stay sharp when the picture is turned into big pixels.
+  const words = [];
+  const label = (...word) => words.push(word);
+  const write = (text, x, y, size, color) => {
     ctx.fillStyle = color;
-    ctx.font = `bold ${size}px Georgia`;
+    ctx.font = `bold ${Math.round(size * 1.3)}px ${FONT}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(text, x, y);
   };
-  ctx.fillStyle = INK;
-  ctx.font = `bold 19px ${HAND}`;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "alphabetic";
-  ctx.fillText(`${titleOf(island.event)}   (found: ${island.loot.map(foundName).join(", ") || "nothing yet"})`, HOLD_X, 30);
-
   const onRoute = new Set((island.route || []).map(hexKey));
   // Shallow water around the coast.
-  [[HEX + 13, "rgba(70, 125, 135, 0.22)"], [HEX + 6, "#a9c4b8"]].forEach(([size, color]) => {
+  [[HEX + 13, "rgba(190, 235, 225, 0.35)"], [HEX + 6, "#9fdccb"]].forEach(([size, color]) => {
     ctx.fillStyle = color;
     ctx.beginPath();
     island.land.forEach(({ hex }) => { const [x, y] = hexCentre(hex); ctx.moveTo(x + size, y); ctx.arc(x, y, size, 0, 2 * Math.PI); });
@@ -1553,7 +1564,7 @@ function drawIsland() {
     if (sand && !onRoute.has(key)) drawSand(x, y, hex);
     if (paved && !unseen && !isAltar(hex) && !onRoute.has(key)) drawPaving(x, y);
     if (isAltar(hex) && !unseen) label("Altar", x, y, 17, onRoute.has(key) ? "#101a1d" : "#e8dcff");
-    if (field && !field.crossed) label(field.kind.icon, x, y, 24, "#101a1d");
+    if (field && !field.crossed) write(field.kind.icon, x, y, 24, "#101a1d");
   });
 
   drawRoute();
@@ -1582,13 +1593,16 @@ function drawIsland() {
     const x = hx + 21 * Math.cos(angle), y = hy + 21 * Math.sin(angle);
     ctx.beginPath();
     ctx.arc(x, y, 13, 0, 2 * Math.PI);
-    ctx.fillStyle = person.hurt ? "#e0705f" : person === island.selected ? "#ffffff" : "#f5e9c9";
+    ctx.fillStyle = person.hurt ? "#ef8370" : person === island.selected ? "#ffd866" : CREAM;
     ctx.fill();
     ctx.strokeStyle = person === island.selected ? RED : INK;
     ctx.lineWidth = person === island.selected ? 3 : 1.5;
     ctx.stroke();
-    label(person.name[0], x, y, 15, "#101a1d");
+    label(person.name[0], x, y, 17, "#101a1d");
   });
+  pixelate();
+  words.forEach(word => write(...word));
+  title(`${titleOf(island.event)}   (found: ${island.loot.map(foundName).join(", ") || "nothing yet"})`, HOLD_X, 28);
 }
 
 // A button made of a heading, some text and an optional last line.
@@ -1690,7 +1704,7 @@ function drawWater(x, y) {
 function outline(list, x, y, width, color) {
   ctx.strokeStyle = color;
   ctx.lineWidth = width;
-  ctx.lineCap = "round";
+  ctx.lineCap = "square";
   ctx.beginPath();
   list.forEach(([c, r]) => {
     const has = (a, b) => list.some(([i, j]) => i === a && j === b);
@@ -1704,40 +1718,56 @@ function outline(list, x, y, width, color) {
   ctx.lineCap = "butt";
 }
 
-// Faint old drawings in the empty sea above the boat: a compass, and something in the water.
-// A serpent at first, only its eye showing in the mist, then tentacles in the deep mist.
-function drawSea() {
-  ctx.save();
-  ctx.globalAlpha = 0.5;
-  ctx.strokeStyle = ctx.fillStyle = INK;
-  ctx.lineWidth = 2;
-  ctx.lineCap = "round";
-  const curve = (...p) => { ctx.beginPath(); ctx.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 4) ctx.quadraticCurveTo(p[i], p[i + 1], p[i + 2], p[i + 3]); ctx.stroke(); };
-  const x = 555, y = 62;
-  ctx.beginPath(); ctx.arc(x, y, 27, 0, 2 * Math.PI); ctx.stroke();
-  for (let i = 0; i < 8; i++) {
-    const angle = i * Math.PI / 4, long = i % 2 ? 22 : 42, at = (a, d) => [x + d * Math.sin(a), y - d * Math.cos(a)];
-    ctx.beginPath(); ctx.moveTo(...at(angle, long)); ctx.lineTo(...at(angle + 0.6, 8)); ctx.lineTo(x, y); ctx.closePath(); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(...at(angle, long)); ctx.lineTo(...at(angle - 0.6, 8)); ctx.lineTo(x, y); ctx.closePath(); ctx.stroke();
-  }
-  if (area === 0) {
-    curve(70, 92, 62, 40, 88, 34, 112, 30, 116, 46, 100, 48, 92, 50, 86, 62, 92, 92);
-    curve(116, 92, 142, 34, 168, 92); curve(128, 92, 142, 56, 156, 92);
-    curve(190, 92, 210, 50, 230, 92); curve(200, 92, 210, 68, 220, 92);
-    curve(250, 92, 262, 70, 284, 62, 276, 74, 288, 80, 272, 80, 268, 92);
-    ctx.beginPath(); ctx.arc(98, 40, 2, 0, 2 * Math.PI); ctx.fill();
-  } else if (area === 1) {
-    curve(110, 66, 170, 18, 230, 66, 170, 108, 110, 66);
-    ctx.beginPath(); ctx.arc(170, 65, 19, 0, 2 * Math.PI); ctx.stroke();
-    ctx.beginPath(); ctx.ellipse(170, 65, 5, 17, 0, 0, 2 * Math.PI); ctx.fill();
-  } else {
-    [[80, 1], [150, -1], [215, 1], [285, -1]].forEach(([at, way], i) => {
-      const top = 26 + i % 2 * 12;
-      curve(at - 11, 96, at - 16 * way, 58, at + 6 * way, top, at + 24 * way, top - 12, at + 22 * way, top + 10, at + 12 * way, top + 6, at + 12 * way, top + 12, at - 4 * way, 64, at + 11, 96);
-    });
-  }
-  for (let i = 0; i < 9; i++) curve(48 + i * 30, 98, 55 + i * 30, 92, 62 + i * 30, 98, 70 + i * 30, 104, 78 + i * 30, 98);
-  ctx.restore();
+// Turn everything drawn so far into big square pixels.
+const tiny = document.createElement("canvas");
+tiny.width = BOARD_W / PIXEL;
+tiny.height = BOARD_H / PIXEL;
+function pixelate() {
+  const small = tiny.getContext("2d");
+  small.imageSmoothingEnabled = ctx.imageSmoothingEnabled = false;
+  small.clearRect(0, 0, tiny.width, tiny.height);
+  small.drawImage(canvas, 0, 0, tiny.width, tiny.height);
+  ctx.clearRect(0, 0, BOARD_W, BOARD_H);
+  ctx.drawImage(tiny, 0, 0, BOARD_W, BOARD_H);
+}
+
+// A heading on the board, with a dark edge so it shows up against the sky and the sea.
+function title(text, x, y, color = CREAM) {
+  ctx.font = `bold 28px ${FONT}`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = INK;
+  ctx.strokeText(text, x, y);
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+}
+
+// The masts and sails above the hold. The sails fade in the mist, and are full of holes in the deep mist.
+const SKULL = [".#####.", "#######", "#..#..#", "#..#..#", "###.###", ".#####.", ".#.#.#."];
+function drawSails() {
+  const size = 5, [cloth, shade] = [["#f6ead0", "#d3b98a"], ["#d3d6c6", "#a3aa9c"], ["#a58fae", "#6f5a80"]][area];
+  const block = (x, y, w, h, color) => { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); };
+  const mast = (x, top) => { block(x - 5, top, 10, HOLD_Y - top, INK); block(x - 2.5, top, 5, HOLD_Y - top, "#8d5f3a"); };
+  const sail = (x, y, width, rows) => {
+    block(x - width / 2 - 10, y - 5, width + 20, 5, INK);
+    for (let r = 0; r < rows; r++) {
+      const puff = Math.round(3 * Math.sin((r + 0.5) / rows * Math.PI)) * size, left = x - width / 2 - size + puff / 3;
+      block(left, y + r * size, width + puff + size, size, INK);
+      block(left + size, y + r * size, width + puff - size, size, cloth);
+      block(left + width + puff - 4 * size, y + r * size, 3 * size, size, shade);
+      if (area === 2) for (let c = 2; c < width / size - 3; c++) if ((c * 7 + r * 5 + x) % 13 === 0) block(left + c * size, y + r * size, size, size, INK);
+    }
+    block(x - width / 2, y + rows * size, width + size, size, INK);
+  };
+  mast(150, 22); mast(300, 4); mast(430, 34);
+  sail(150, 36, 90, 7); sail(150, 82, 110, 8);
+  sail(300, 24, 90, 6); sail(300, 66, 130, 11);
+  sail(430, 48, 70, 6); sail(430, 88, 90, 7);
+  SKULL.forEach((row, r) => [...row].forEach((dot, c) => { if (dot === "#") block(282.5 + c * size, 76 + r * size, size, size, INK); }));
+  block(302.5, 0, 35, 15, INK); block(337.5, 5, 10, 10, INK);                                   // the flag
+  for (let i = 0; i < 9; i++) block(505 + i * 12.5, HOLD_Y - 5 - i * 5, 15, 7.5, i < 8 ? "#8d5f3a" : INK);     // the bowsprit
 }
 
 function drawPiece(p) {
@@ -1747,7 +1777,18 @@ function drawPiece(p) {
     ctx.fillStyle = looksOf(p).color;
     ctx.fillRect(x + c * CELL, y + r * CELL, CELL, CELL);
   });
-  outline(list, x, y, 3, "#101a1d");
+  // Light catches the top and left edges, and the others are in shadow.
+  const has = (a, b) => list.some(([i, j]) => i === a && j === b);
+  list.forEach(([c, r]) => {
+    const l = x + c * CELL, t = y + r * CELL;
+    ctx.fillStyle = "rgba(255, 255, 255, 0.4)";
+    if (!has(c, r - 1)) ctx.fillRect(l, t, CELL, 6);
+    if (!has(c - 1, r)) ctx.fillRect(l, t, 6, CELL);
+    ctx.fillStyle = "rgba(20, 10, 30, 0.28)";
+    if (!has(c, r + 1)) ctx.fillRect(l, t + CELL - 7, CELL, 7);
+    if (!has(c + 1, r)) ctx.fillRect(l + CELL - 6, t, 6, CELL);
+  });
+  outline(list, x, y, 4, "#101a1d");
   drawLabel(p);
 }
 
@@ -1764,19 +1805,19 @@ function drawLabel(p) {
   const { name } = looksOf(p);
   const fitted = (lines, most) => {
     let size = most;
-    do { ctx.font = `bold ${size--}px Georgia`; }
+    do { ctx.font = `bold ${size--}px ${FONT}`; }
     while (size > 8 && lines.some(line => ctx.measureText(line).width > best.len * CELL - 8));
     return size + 1;
   };
   // Long names go on two lines if they would be too small on one.
   let lines = [name];
-  if (fitted(lines, 17) < 13 && name.includes(" ")) lines = [name.slice(0, name.lastIndexOf(" ")), name.slice(name.lastIndexOf(" ") + 1)];
-  const size = fitted(lines, lines.length > 1 ? 15 : 17);
-  lines.forEach((line, i) => ctx.fillText(line, x + (best.c + best.len / 2) * CELL, y + (best.r + 0.5) * CELL + (i - (lines.length - 1) / 2) * (size + 1)));
+  if (fitted(lines, 22) < 17 && name.includes(" ")) lines = [name.slice(0, name.lastIndexOf(" ")), name.slice(name.lastIndexOf(" ") + 1)];
+  const size = fitted(lines, lines.length > 1 ? 19 : 22);
+  lines.forEach((line, i) => ctx.fillText(line, x + (best.c + best.len / 2) * CELL, y + (best.r + 0.5) * CELL + (i - (lines.length - 1) / 2) * (size - 3)));
 }
 
 function draw() {
-  document.body.dataset.area = area;     // style.css changes the background colour to match
+  Object.assign(document.body.dataset, { area, phase, view: island ? "island" : "boat" });     // for style.css and scene.js
   ctx.clearRect(0, 0, BOARD_W, BOARD_H);
   showTip(null);
   drawChoices();
@@ -1785,36 +1826,38 @@ function draw() {
   drawPowers();
   drawScore();
   if (island) { drawIsland(); return; }
-  ctx.fillStyle = INK;
-  ctx.font = `bold 19px ${HAND}`;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "alphabetic";
-  const titles = { crew: `Choose your crew: ${crew.length} of ${CREW_SIZE}`, dock: "Dock", choose: "Where to?", stow: "Cargo to stow", trade: "Trader's goods", over: "The voyage ends" };
-  ctx.fillText(titles[phase] + (["crew", "dock"].includes(phase) ? "" : `   (${AREAS[area].name}, ${stops} ${stops === 1 ? "stop" : "stops"} made)`), DOCK_X, 30);
+  if (phase === "crew") { title(`Choose your crew: ${crew.length} of ${CREW_SIZE}`, DOCK_X, 32); return; }     // the title screen has no boat
+  const titles = { dock: "Dock", choose: "Where to?", stow: "Cargo to stow", trade: "Trader's goods", over: "The voyage ends" };
+  title(titles[phase] + (phase === "dock" ? "" : `   (${AREAS[area].name}, ${stops} ${stops === 1 ? "stop" : "stops"} made)`), DOCK_X, 32);
 
   if (phase === "trade") {
     const { cost, paid } = deal();
-    ctx.fillStyle = paid < cost ? RED : INK;
-    ctx.fillText(`Your offer: ${paid}   Cost: ${cost}`, DOCK_X, DOCK_Y + OFFER_ROW * CELL - 14);
+    title(`Your offer: ${paid}   Cost: ${cost}`, DOCK_X, DOCK_Y + OFFER_ROW * CELL - 14, paid < cost ? "#ffb09c" : CREAM);
   }
 
-  // The sea around the boat, then its hull.
-  drawSea();
-  outline(cells(hold), HOLD_X, HOLD_Y, 38, "rgba(70, 125, 135, 0.28)");
-  outline(cells(hold), HOLD_X, HOLD_Y, 11, INK);
-  outline(cells(hold), HOLD_X, HOLD_Y, 7, "#8d6238");
+  // The sails, then the hull with foam along it.
+  drawSails();
+  outline(cells(hold), HOLD_X, HOLD_Y, 32, "rgba(215, 245, 235, 0.28)");
+  outline(cells(hold), HOLD_X, HOLD_Y, 20, INK);
+  outline(cells(hold), HOLD_X, HOLD_Y, 12, "#8d5f3a");
 
   const flooded = floodedSquares();
-  ctx.fillStyle = "#c2a06a";    // the gaps between the deck squares
+  ctx.fillStyle = "#4a2f20";    // the gaps between the deck squares
   cells(hold).forEach(([c, r]) => ctx.fillRect(HOLD_X + c * CELL, HOLD_Y + r * CELL, CELL, CELL));
   cells(hold).forEach(([c, r]) => {
     const x = HOLD_X + c * CELL, y = HOLD_Y + r * CELL;
-    square(x, y, isBroken(c, r) ? "#8db4bd" : "#dcc08a");
-    if (!isBroken(c, r)) return;
+    square(x, y, isBroken(c, r) ? "#1b4a5e" : "#7b5236");
+    if (!isBroken(c, r)) {
+      ctx.fillStyle = "#6a442c";       // the grain of the wood
+      [13, 27].forEach(line => ctx.fillRect(x + 1, y + line, CELL - 2, 2.5));
+      ctx.fillStyle = "#94683f";
+      ctx.fillRect(x + 6 + (c * 5 + r * 11) % 20, y + 6, 10, 2.5);
+      return;
+    }
     // Older damage gets a brighter, thicker cross.
     const old = leakAge[[c, r]] > 0;
-    ctx.strokeStyle = old ? "#c4210f" : RED;
-    ctx.lineWidth = old ? 6 : 3;
+    ctx.strokeStyle = old ? "#ff5a3c" : "#e08a72";
+    ctx.lineWidth = old ? 8 : 5;
     ctx.beginPath();
     ctx.moveTo(x + 14, y + 14); ctx.lineTo(x + CELL - 14, y + CELL - 14);
     ctx.moveTo(x + CELL - 14, y + 14); ctx.lineTo(x + 14, y + CELL - 14);

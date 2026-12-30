@@ -1,86 +1,115 @@
-/* An old map: ink on parchment. --hand is the handwriting, --edge the wobbly shape of a box drawn by hand. */
-:root { --ink: #3a2a1a; --faded: #574230; --paper: #f5e9c9; --line: #7a5c3a; --red: #96291b; --gold: #83470f; --hand: "Segoe Print", "Bradley Hand", "Chalkboard SE", cursive;
-  --edge: 255px 15px 225px 15px / 15px 225px 15px 255px; }
-body { margin: 0; min-height: 100vh; background: #e6d3a5; color: var(--ink); font: 16px/1.5 Georgia, serif; }
-/* Scorched edges and old stains. The mist drifts in behind everything as you sail deeper. */
-body::before, body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; }
-body::before { box-shadow: inset 0 0 130px rgba(75, 38, 10, 0.6), inset 0 0 28px rgba(45, 20, 5, 0.5);
-  background: radial-gradient(circle at 12% 82%, rgba(125, 78, 25, 0.2), transparent 24%), radial-gradient(circle at 86% 14%, rgba(125, 78, 25, 0.17), transparent 20%),
-    radial-gradient(circle at 60% 60%, rgba(255, 248, 220, 0.45), transparent 45%); }
-body::after { inset: 0 -30%; opacity: 0; transition: opacity 3s; animation: drift 50s ease-in-out infinite alternate;
-  background: radial-gradient(ellipse 32% 14% at 22% 28%, #fff, transparent), radial-gradient(ellipse 38% 12% at 68% 52%, #fff, transparent), radial-gradient(ellipse 34% 15% at 38% 84%, #fff, transparent); }
-body[data-area="1"]::after { opacity: 0.5; }
-body[data-area="2"]::after { opacity: 0.4; }
-@keyframes drift { from { transform: translateX(-12%); } to { transform: translateX(12%); } }
-@media (prefers-reduced-motion: reduce) { body::after { animation: none; } }
-main { max-width: 1200px; margin: 0 auto; padding: 20px 16px; }
-h1, h2, h3, strong, summary { font-family: var(--hand); line-height: 1.25; }
-h1 { margin: 0; font-size: 28px; font-family: "Segoe Script", var(--hand); }
-p { margin: 4px 0 12px; color: var(--faded); }
-canvas { display: block; width: 100%; touch-action: none; cursor: grab; }
-button:disabled { opacity: 0.5; cursor: default; }
-button { font: inherit; padding: 6px 14px; color: var(--ink); background: var(--paper); border: 2px solid var(--line); border-radius: var(--edge); cursor: pointer; }
-button:hover:enabled { background: #fff6dc; border-color: var(--red); }
-#sail, #send { font-family: var(--hand); font-weight: bold; }
-#message { min-height: 3em; margin: 4px 0 8px; font-size: 17px; color: var(--ink); }
+/* Free pixel lettering, kept in the fonts folder with its licences. */
+@font-face { font-family: "Pixelify Sans"; src: url("fonts/PixelifySans.ttf"); font-weight: 400 700; }
+@font-face { font-family: "VT323"; src: url("fonts/VT323.ttf"); }
+
+/* --big is only for the name of the game, --small is for everything else, as it is far easier to read. */
+:root { --night: #14212b; --cream: #f4e4bd; --paper: #ecd7a8; --shade: #b9935c; --ink: #22190f; --brown: #6d3f16; --red: #a8392f; --gold: #f5c55a; --coral: #ff9c86;
+  --big: "Pixelify Sans", "Trebuchet MS", sans-serif; --small: "VT323", "Courier New", monospace; --u: 1px; }
+body { margin: 0; min-height: 100vh; background: var(--night); color: var(--cream); font: 20px/1.15 var(--small); }
+main { max-width: 1200px; margin: 0 auto; padding: 16px; }
+h1 { font-family: var(--big); }
+h2, h3, strong, summary, button { font-family: var(--small); font-weight: 700; }
+button { color: var(--ink); cursor: pointer; }
+canvas { display: block; }
+[hidden] { display: none !important; }
+
+/* The game fills the window. Every size is counted in --u, one 862nd of the height or less, so it all
+   shrinks and grows together and there is never anything to scroll to. */
+.game { --u: min(100vw / 1232, 100vh / 862); height: 100vh; overflow: hidden; background: #1f6480; font-size: calc(20 * var(--u)); }
+#scene { position: fixed; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; z-index: -1; }
+.game main { width: calc(1200 * var(--u)); max-width: none; height: calc(850 * var(--u)); padding: calc(6 * var(--u)) 0; margin: calc((100vh - 862 * var(--u)) / 2) auto 0; box-sizing: border-box; }
+.game button, .panel { border: calc(3 * var(--u)) solid var(--night); }
+
 /* The top of the page: the title, what is left aboard, then the score. */
-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 28px; padding: 8px 16px; border: 2px solid var(--line); border-radius: var(--edge); }
-header p { margin: 0; }
-#supplies { display: flex; flex-wrap: wrap; gap: 4px 24px; }
-#supplies, #hull { font-size: 19px; color: var(--ink); }
-header small { font-size: 15px; color: var(--faded); }
-header .low, header .low small { color: var(--red); }
-details { margin: 14px 0; color: var(--faded); }
-summary { cursor: pointer; }
+header { display: flex; align-items: center; gap: calc(16 * var(--u)); height: calc(48 * var(--u)); padding: 0 calc(12 * var(--u)); background: rgba(20, 33, 43, 0.9); position: relative; z-index: 3; }
+h1 { margin: 0; font-size: calc(28 * var(--u)); white-space: nowrap; }
+header p { margin: 0; white-space: nowrap; }
+#supplies, #hull { display: flex; gap: calc(16 * var(--u)); font-size: calc(25 * var(--u)); }
+#supplies span, #hull span { display: flex; align-items: center; gap: calc(6 * var(--u)); }
+header .icon { width: calc(30 * var(--u)); height: calc(30 * var(--u)); image-rendering: pixelated; }
+header small { font-size: calc(20 * var(--u)); color: #b9c9c4; }
+header .low, header .low small { color: var(--coral); }
+/* A flooding ship needs the room, so the name of the game makes way for it. */
+.game:not([data-phase="crew"]) header:has(#hull span) h1 { display: none; }
+header:has(#hull span) small { font-size: calc(17 * var(--u)); }
+#score { margin-left: auto; white-space: nowrap; font-size: calc(23 * var(--u)); color: var(--gold); }
+header button, summary { padding: calc(3 * var(--u)) calc(10 * var(--u)); font-size: calc(21 * var(--u)); line-height: 1.1; white-space: nowrap; color: var(--cream); background: #2f4a57; }
+.game header button { border-color: #45687a; }
+details { position: relative; }
+summary { list-style: none; cursor: pointer; border: calc(3 * var(--u)) solid #45687a; white-space: nowrap; }
+summary::-webkit-details-marker { display: none; }
+details[open] div { position: absolute; right: 0; top: calc(44 * var(--u)); width: calc(460 * var(--u)); padding: calc(6 * var(--u)) calc(18 * var(--u)); font-size: calc(21 * var(--u)); background: var(--night); border: calc(3 * var(--u)) solid var(--cream); }
+details p { white-space: normal; margin: calc(10 * var(--u)) 0; }
+
+/* The title screen: a big name, the best voyages, and the crew to pick from. */
+.game[data-phase="crew"] header { background: none; }
+.game[data-phase="crew"] h1 { position: absolute; left: 0; top: calc(34 * var(--u)); width: calc(610 * var(--u)); text-align: center; font-size: calc(88 * var(--u)); font-weight: 700; line-height: 1;
+  text-shadow: calc(4 * var(--u)) 0 var(--night), calc(-4 * var(--u)) 0 var(--night), 0 calc(-4 * var(--u)) var(--night), 0 calc(4 * var(--u)) var(--night), calc(4 * var(--u)) calc(4 * var(--u)) var(--night), calc(-4 * var(--u)) calc(4 * var(--u)) var(--night), calc(4 * var(--u)) calc(-4 * var(--u)) var(--night), calc(-4 * var(--u)) calc(-4 * var(--u)) var(--night), 0 calc(11 * var(--u)) var(--red); }
+.game[data-phase="crew"] details { margin-left: auto; }
+.game[data-phase="crew"] #reset { display: none; }
+
 #board { position: relative; container-type: inline-size; }
-/* The sea gets stranger in the mist and the deep mist. */
-body { transition: background 1.5s; }
-body[data-area="1"] { background: #cfcab6; }
-body[data-area="2"] { background: #b3a7b2; }
+.game #board { height: calc(580 * var(--u)); margin-top: calc(6 * var(--u)); }
+#game { width: 100%; touch-action: none; cursor: grab; }
+
 /* The two destinations sit over the right side of the board, one above the other. */
-#choices { position: absolute; left: 53%; right: 1%; top: 9%; bottom: 3%; display: grid; grid-template-rows: 1fr 1fr; gap: 4%; }
-#choices.three { grid-template-rows: 1fr 1fr 1fr; gap: 3%; }
-#choices.three button { padding: 1.5% 5%; }
-#choices.three button:last-child { border: 2px dashed var(--red); }
+#choices { position: absolute; left: 53%; right: 0; top: 8%; bottom: 1.5%; display: grid; grid-template-rows: 1fr 1fr; gap: calc(14 * var(--u)); }
+#choices.three { grid-template-rows: 1fr 1fr 1fr; }
+#choices button { padding: calc(8 * var(--u)) calc(24 * var(--u)); text-align: left; font: calc(22 * var(--u)) / 1.1 var(--small); background: var(--paper); box-shadow: inset 0 calc(-8 * var(--u)) var(--shade), inset 0 calc(4 * var(--u)) #fff3d2; }
+#choices strong { display: block; margin-bottom: calc(4 * var(--u)); font-size: calc(35 * var(--u)); line-height: 1.05; }
+#choices em { display: block; margin-top: calc(7 * var(--u)); font-style: normal; color: var(--brown); }
+#choices button:hover:enabled, #choices button:focus-visible { background: #fbeac2; transform: translateY(calc(-3 * var(--u))); outline: calc(3 * var(--u)) solid var(--cream); }
+/* The way to the next area. */
+#choices.three button:last-child { color: var(--cream); background: #2d5f73; box-shadow: inset 0 calc(-8 * var(--u)) #1c4152, inset 0 calc(4 * var(--u)) #4f8799; }
+#choices.three button:last-child em { color: var(--gold); }
+#choices button:disabled { opacity: 0.75; cursor: default; }
 /* A stop that waits until you face it. */
-#choices button.threat { background: #eebfa6; border-color: var(--red); }
-#choices button.threat:hover { background: #f6cfba; }
-#choices .threat strong, #choices .threat em { color: #861d10; }
-#choices button:disabled { opacity: 0.65; }
-#choices[hidden] { display: none; }
-#choices button { padding: 3% 5%; text-align: left; font-size: clamp(9px, 1.7cqw, 17px); }
-#choices button:hover, #choices button:focus-visible { background: #fff6dc; border-color: var(--red); }
-#choices.crew { grid-template: 1fr 1fr 1fr / 1fr 1fr; gap: 3%; }
-#choices.crew button { font-size: clamp(8px, 1.5cqw, 15px); }
+#choices button.threat { color: #fff1dc; background: var(--red); box-shadow: inset 0 calc(-8 * var(--u)) #6e1f1d, inset 0 calc(4 * var(--u)) #d1685a; }
+#choices button.threat:hover { background: #b9463a; }
+#choices button.threat em { color: #ffd98e; }
+#choices.crew { grid-template: 1fr 1fr 1fr / 1fr 1fr; gap: calc(10 * var(--u)); }
+#choices.crew button { padding: calc(4 * var(--u)) calc(14 * var(--u)) calc(10 * var(--u)); font-size: calc(19 * var(--u)); line-height: 1; }
+#choices.crew strong { font-size: calc(30 * var(--u)); }
+#choices.crew em { margin-top: calc(4 * var(--u)); }
+#choices button[aria-pressed="true"], #party button[aria-pressed="true"] { background: var(--gold); box-shadow: inset 0 calc(-8 * var(--u)) #c48a2b, inset 0 calc(4 * var(--u)) #ffe6a0; outline: calc(3 * var(--u)) solid var(--cream); }
+
+/* The bottom of the page: what is happening and what to do next, then the crew. */
+#deck { display: flex; gap: calc(12 * var(--u)); height: calc(190 * var(--u)); margin-top: calc(10 * var(--u)); }
+#log { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: calc(10 * var(--u)) calc(14 * var(--u)); background: rgba(20, 33, 43, 0.93); border-color: var(--cream); }
+#message { flex: 1; min-height: 0; margin: 0 0 calc(8 * var(--u)); overflow-y: auto; font-size: calc(22 * var(--u)); line-height: 1.05; scrollbar-width: thin; scrollbar-color: var(--shade) transparent; }
+#actions { display: flex; flex-wrap: wrap; gap: calc(8 * var(--u)); }
+#actions button { padding: calc(4 * var(--u)) calc(14 * var(--u)) calc(8 * var(--u)); font-size: calc(24 * var(--u)); line-height: 1; background: var(--gold); box-shadow: inset 0 calc(-5 * var(--u)) #c48a2b; }
+#actions button:hover:enabled { background: #ffd97f; }
+#actions button:disabled { opacity: 0.5; cursor: default; }
 /* One tile for each crew member, with room for five across. */
-#party { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin: 14px 0; }
-#party[hidden] { display: none; }
-#party button { display: flex; flex-direction: column; gap: 4px; min-height: 180px; padding: 10px 12px; text-align: left; font-size: 14px; line-height: 1.35; }
-#party button:disabled { opacity: 1; }
-#party strong { font-size: 19px; }
-#party .happy { color: var(--gold); }
-#party .hurt { color: var(--red); }
-#party em { margin-top: auto; color: var(--faded); }
-#party button[aria-pressed="true"], #choices button[aria-pressed="true"] { background: #f3d68c; border-color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
-/* The Relics left on an altar. */
-#powers { display: flex; flex-wrap: wrap; gap: 6px 10px; margin: 0 0 14px; padding: 0; list-style: none; font-size: 15px; }
-#powers[hidden] { display: none; }
-#powers li { padding: 5px 12px; background: #e6d9ea; border: 2px solid #6d4a90; border-radius: var(--edge); }
-#powers strong { color: #573578; }
-/* The score so far, then the final result and the leaderboard. */
-#score { margin-left: auto; font-size: 18px; color: var(--gold); }
-#result { position: absolute; left: 53%; right: 1%; top: 9%; font-size: clamp(8px, 1.5cqw, 15px); }
-#result[hidden], #best[hidden], #score[hidden], #supplies[hidden] { display: none; }
-#result h2, #best h2 { margin: 0 0 6px; font-size: 1.5em; color: var(--gold); }
-#result h3 { margin: 14px 0 4px; font-size: 1.15em; }
-#best { max-width: 560px; margin: 20px 0; }
+#party { flex: none; display: grid; grid-auto-flow: column; grid-auto-columns: calc(126 * var(--u)); gap: calc(7 * var(--u)); }
+#party button { display: flex; flex-direction: column; gap: calc(3 * var(--u)); min-width: 0; padding: calc(6 * var(--u)) calc(7 * var(--u)) calc(10 * var(--u)); text-align: left; font: calc(17.5 * var(--u)) / 0.95 var(--small); background: var(--paper); box-shadow: inset 0 calc(-6 * var(--u)) var(--shade); }
+#party button:disabled { cursor: default; color: var(--ink); }
+#party strong { font-size: calc(25 * var(--u)); line-height: 1; }
+#party .happy { color: #2c6234; }
+#party .hurt { color: #9b2418; }
+#party em { display: none; }
+
+/* The Relics left on an altar, in the space under the boat. */
+#powers { position: absolute; left: 2%; bottom: 0; width: 49%; display: flex; flex-direction: column; align-items: flex-start; gap: calc(2 * var(--u)); margin: 0; padding: 0; list-style: none; font-size: calc(15.5 * var(--u)); line-height: calc(18 * var(--u)); white-space: nowrap; }
+#powers li { height: calc(18 * var(--u)); padding: 0 calc(8 * var(--u)); background: #3c2a5c; border: calc(1.5 * var(--u)) solid #a98ad0; }
+#powers strong { color: #dcc6f5; }
+.game[data-view="island"] #powers { display: none; }
+
+/* The final result and the leaderboard. */
+#result, #best { position: absolute; box-sizing: border-box; overflow-y: auto; padding: calc(10 * var(--u)) calc(18 * var(--u)); font-size: calc(20 * var(--u)); line-height: 1; background: rgba(20, 33, 43, 0.93); }
+.game #result, .game #best { border: calc(3 * var(--u)) solid var(--cream); }
+#result { background: var(--night); left: 53%; right: 0; top: 8%; max-height: 90%; }
+#best { left: 0; width: 50%; bottom: 1.5%; max-height: 72%; }
+#result h2, #best h2 { margin: 0 0 calc(4 * var(--u)); font-size: calc(32 * var(--u)); color: var(--gold); }
+#result h3 { margin: calc(12 * var(--u)) 0 calc(4 * var(--u)); font-size: calc(26 * var(--u)); }
 #result table, #best table { width: 100%; border-collapse: collapse; }
-#result td, #best td { padding: 3px 8px 3px 0; border-bottom: 1px dashed var(--line); }
+#result td, #best td { padding: calc(5 * var(--u)) calc(8 * var(--u)) calc(5 * var(--u)) 0; border-bottom: calc(2 * var(--u)) solid #2f4a57; }
+#best td:nth-child(2), #result td:nth-child(2) { white-space: nowrap; }
 #result td:last-child, #best td:last-child { text-align: right; padding-right: 0; }
-#result .now td { color: var(--gold); font-weight: bold; }
+#result .now td { color: var(--gold); }
+
 /* The description shown when you hover over an item. */
-#tip { position: absolute; width: 32%; box-sizing: border-box; padding: 8px 12px; pointer-events: none; font-size: 15px;
-  line-height: 1.4; background: #fff6dc; border: 2px solid var(--ink); border-radius: var(--edge); box-shadow: 2px 3px 8px rgba(45, 20, 5, 0.4); }
-#tip[hidden] { display: none; }
-#choices strong { display: block; font-size: 1.4em; }
-#choices em { display: block; margin-top: 0.6em; color: var(--gold); }
+#tip { position: absolute; width: 32%; box-sizing: border-box; padding: calc(8 * var(--u)) calc(14 * var(--u)); pointer-events: none; font-size: calc(20 * var(--u)); line-height: 1.02;
+  background: var(--night); border: calc(3 * var(--u)) solid var(--gold); z-index: 2; }
+#tip strong { color: var(--gold); font-size: calc(26 * var(--u)); }
