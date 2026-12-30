@@ -23,13 +23,16 @@
 
 <!-- The same parts as in index.html, because game.js needs them. -->
 <div id="offstage" aria-hidden="true">
+  <p id="score" hidden></p>
   <p id="message"></p>
   <div id="board">
     <canvas id="game" width="1040" height="540"></canvas>
     <div id="choices" hidden></div>
+    <div id="result" hidden></div>
     <div id="tip" hidden><strong></strong><div></div></div>
   </div>
   <div id="party" hidden></div>
+  <div id="best" hidden></div>
   <button id="send" hidden>Send</button>
   <button id="open" hidden>Open the Chest</button>
   <button id="sail">Set sail</button>

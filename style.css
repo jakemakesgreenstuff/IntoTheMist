@@ -7,15 +7,42 @@ button:disabled { opacity: 0.5; cursor: default; }
 button { font: inherit; padding: 6px 14px; color: #e9dfc7; background: #2b444b; border: 1px solid #55727a; border-radius: 4px; cursor: pointer; }
 #message { min-height: 3em; color: #e9dfc7; }
 #board { position: relative; container-type: inline-size; }
+/* The sea gets stranger in the mist and the deep mist. */
+body { transition: background 1.5s; }
+body[data-area="1"] { background: #2b363b; }
+body[data-area="2"] { background: #1d1828; }
 /* The two destinations sit over the right side of the board, one above the other. */
 #choices { position: absolute; left: 53%; right: 1%; top: 9%; bottom: 3%; display: grid; grid-template-rows: 1fr 1fr; gap: 4%; }
+#choices.three { grid-template-rows: 1fr 1fr 1fr; gap: 3%; }
+#choices.three button { padding: 1.5% 5%; }
+#choices.three button:last-child { border: 2px dashed #e0b04a; }
+#choices button:disabled { opacity: 0.65; }
 #choices[hidden] { display: none; }
 #choices button { padding: 3% 5%; text-align: left; font-size: clamp(9px, 1.7cqw, 17px); }
 #choices button:hover, #choices button:focus-visible { background: #37565f; border-color: #e0b04a; }
 #choices.crew { grid-template: 1fr 1fr 1fr / 1fr 1fr; gap: 3%; }
 #choices.crew button { font-size: clamp(8px, 1.5cqw, 15px); }
-#party { margin: 10px 0; }
+/* One tile for each crew member, with room for five across. */
+#party { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin: 14px 0; }
+#party[hidden] { display: none; }
+#party button { display: flex; flex-direction: column; gap: 4px; min-height: 180px; padding: 10px 12px; text-align: left; font-size: 14px; line-height: 1.35; }
+#party button:disabled { opacity: 1; }
+#party strong { font-size: 19px; }
+#party .happy { color: #e0b04a; }
+#party .hurt { color: #ff9a8a; }
+#party em { margin-top: auto; color: #b9c4bd; }
 #party button[aria-pressed="true"], #choices button[aria-pressed="true"] { background: #37565f; border-color: #e0b04a; box-shadow: inset 0 0 0 2px #e0b04a; }
+/* The score so far, then the final result and the leaderboard. */
+#score { float: right; margin: 8px 0 0; font-size: 18px; color: #e0b04a; }
+#result { position: absolute; left: 53%; right: 1%; top: 9%; font-size: clamp(8px, 1.5cqw, 15px); }
+#result[hidden], #best[hidden], #score[hidden] { display: none; }
+#result h2, #best h2 { margin: 0 0 6px; font-size: 1.5em; color: #e0b04a; }
+#result h3 { margin: 14px 0 4px; font-size: 1.15em; }
+#best { max-width: 560px; margin: 20px 0; }
+#result table, #best table { width: 100%; border-collapse: collapse; }
+#result td, #best td { padding: 3px 8px 3px 0; border-bottom: 1px solid #2b444b; }
+#result td:last-child, #best td:last-child { text-align: right; padding-right: 0; }
+#result .now td { color: #e0b04a; font-weight: bold; }
 /* The description shown when you hover over an item. */
 #tip { position: absolute; width: 32%; box-sizing: border-box; padding: 8px 12px; pointer-events: none; font-size: 15px;
   line-height: 1.4; background: #101a1d; border: 1px solid #e0b04a; border-radius: 4px; }
