@@ -8,22 +8,34 @@
 </head>
 <body>
 <main>
-  <p id="score" hidden></p>
-  <h1>Into the Mist</h1>
-  <p>Drag cargo into the hold. Every stop, the crew use up Food and Water, and more of it the deeper you sail. Three stops without enough of either and the voyage ends. Drag Planks over a red X to repair the hull. Leave it too long and the hold starts to flood, and if it all floods, the ship sinks.</p>
-  <p id="message" role="status"></p>
+  <header>
+    <h1>Into the Mist</h1>
+    <p id="supplies" hidden></p>
+    <p id="hull"></p>
+    <p id="score" hidden></p>
+  </header>
   <div id="board">
-    <canvas id="game" width="1040" height="540"></canvas>
+    <canvas id="game" width="2400" height="1160"></canvas>
     <div id="choices" hidden></div>
     <div id="result" hidden></div>
     <div id="tip" role="tooltip" hidden><strong></strong><div></div></div>
   </div>
+  <p id="message" role="status"></p>
   <button id="send" hidden>Send</button>
   <button id="open" hidden>Open the Chest</button>
+  <button id="brew" hidden>Brew Grog</button>
+  <button id="drink" hidden>Share the Grog</button>
   <button id="sail">Set sail</button>
   <button id="reset">Start again</button>
   <div id="party" hidden></div>
+  <ul id="powers" hidden></ul>
   <div id="best" hidden></div>
+  <details>
+    <summary>How to play</summary>
+    <p>Drag cargo into the hold. At every stop the crew use up Food and Water, and more of it the deeper you sail. Three stops without enough of either and the voyage ends.</p>
+    <p>Drag Planks over a red X to repair the hull. Leave it too long and the hold starts to flood, and if it all floods, the ship sinks.</p>
+    <p>Hover over an item, or tap it, to see what it does.</p>
+  </details>
 </main>
 
 <!-- data.js holds the lists to edit; game.js holds the rules and must come second. -->

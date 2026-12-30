@@ -59,8 +59,8 @@ const quietStop = stopWith({});
 
 // Put a loose item in the first place it fits.
 function stow(piece) {
-  for (let row = 0; row < HOLD.length && piece.col === null; row++) {
-    for (let col = 0; col < HOLD[row].length && piece.col === null; col++) {
+  for (let row = 0; row < hold.length && piece.col === null; row++) {
+    for (let col = 0; col < hold[row].length && piece.col === null; col++) {
       if (fits(piece, col, row)) { piece.col = col; piece.row = row; }
     }
   }
@@ -106,7 +106,7 @@ function remove(name) {
 function pointer(type, x, y) {
   const box = canvas.getBoundingClientRect();
   canvas.dispatchEvent(new PointerEvent(type, { button: 0, pointerId: 1,
-    clientX: box.left + x * box.width / canvas.width, clientY: box.top + y * box.height / canvas.height }));
+    clientX: box.left + x * box.width / BOARD_W, clientY: box.top + y * box.height / BOARD_H }));
 }
 
 
@@ -123,7 +123,7 @@ function mendHull() {
   while (broken.length && aboard("Planks")) {
     const oldest = [...broken].sort((a, b) => age(b) - age(a))[0];
     const planks = pieces.find(p => p.item.name === "Planks" && p.col !== null);
-    repair(planks, spread(oldest, broken, planks.item.repairs));
+    repair(planks, spread(oldest, broken, squaresIn(planks)));
   }
 }
 
@@ -191,7 +191,7 @@ if (!loadErrors) {
 // ---------- THE CHECKS ----------
 
 function checkData() {
-  const itemNames = ITEMS.map(item => item.name);
+  const itemNames = [...ITEMS.map(item => item.name), "Relic"];
   const unknown = (names, where) => names.filter(name => !itemNames.includes(name)).map(name => `${where} uses "${name}", which is not in ITEMS`);
   const total = (event, key) => event.outcomes.reduce((sum, o) => sum + o[key], 0);
   const withOutcomes = EVENTS.filter(event => event.outcomes && !event.lure);
@@ -204,10 +204,25 @@ function checkData() {
   check("Every item's shape is made of equal rows of # and .", () => noneOf(ITEMS.filter(({ shape }) =>
     !shape.join("").includes("#") || shape.some(row => row.length !== shape[0].length || /[^#.]/.test(row)))
     .map(item => `${item.name} has a bad shape`)));
+  check("Every item is in one piece, and fits in an empty hold", () => noneOf(ITEMS.filter(({ shape }) => {
+    const all = cells(shape), joined = [all[0]];
+    for (const [c, r] of joined) all.forEach(square => {
+      if (!joined.includes(square) && Math.abs(square[0] - c) + Math.abs(square[1] - r) === 1) joined.push(square);
+    });
+    return joined.length !== all.length || !cells(HOLD.map(row => row.replace(/\./g, "#"))).some(([col, row]) => all.every(([c, r]) => inHull(col + c, row + r)));
+  }).map(item => item.name)));
   check("Items with special rules in game.js still exist", () =>
-    noneOf(unknown(["Food", "Hammock", "Planks", "Hook", "Rope", "Spyglass", "Lamp", "Chest"], "game.js")));
+    noneOf(unknown(["Food", "Hammock", "Planks", "Hook", "Rope", "Spyglass", "Lamp", "Chest", "Stove", "Hops", "Cask", "Grog", "Drowned Idol", "Hollow Compass", "Black Pearl", "Tide Tablet", "Whispering Bell"], "game.js")));
+  check("The grown hold covers all of the old one, and adds a few squares", () => GROWN_HOLD.length === HOLD.length && GROWN_HOLD.every(row => row.length === HOLD[0].length) &&
+    cells(HOLD).every(([c, r]) => GROWN_HOLD[r][c] === "#") && cells(GROWN_HOLD).length > cells(HOLD).length);
+  check("Every Relic is small, with a shape that no other item has", () => noneOf(RELICS.filter(({ shape }) =>
+    cells(shape).length > 4 || ITEMS.filter(item => item.shape.join() === shape.join()).length > 1).map(relic => relic.name)));
+  check("Grog is the same shape as Hops, because it takes their place in the hold", () =>
+    ITEMS.find(item => item.name === "Grog").shape.join() === ITEMS.find(item => item.name === "Hops").shape.join());
+  check("Items with qualities have one for each area, all with names and colours", () => noneOf(ITEMS.filter(({ qualities }) =>
+    qualities && (qualities.length !== AREAS.length || qualities.some(q => !q.name || !q.color || q.text === undefined))).map(item => item.name)));
   check("Starting cargo, supplies and favourites are all real items", () => noneOf([
-    ...unknown(STARTING_CARGO, "STARTING_CARGO"), ...unknown(SUPPLIES, "SUPPLIES"), ...unknown(CHEST_LOOT, "CHEST_LOOT"), ...unknown(CACHE, "CACHE"),
+    ...unknown(STARTING_CARGO, "STARTING_CARGO"), ...unknown(SUPPLIES, "SUPPLIES"), ...unknown(CHEST_LOOT, "CHEST_LOOT"), ...unknown(CACHE, "CACHE"), ...unknown(FIELDS.map(field => field.gives), "FIELDS"),
     ...CREW.flatMap(person => unknown([person.likes], person.name))]));
   check("There is some of every supply on the dock", () =>
     noneOf(SUPPLIES.filter(name => !STARTING_CARGO.includes(name)).map(name => `no ${name} in STARTING_CARGO`)));
@@ -231,7 +246,7 @@ function checkData() {
   check("Every event has outcomes, an island or a trade, and only one of them", () => noneOf(EVENTS
     .filter(event => [event.outcomes, event.island, event.trade].filter(Boolean).length !== 1).map(event => event.name)));
   check("Everything events give, sell or need is a real item", () => noneOf(EVENTS.flatMap(event => unknown([
-    ...(event.outcomes || []).flatMap(o => o.finds || []), ...(event.island ? [...event.island.chests.flat(), ...(event.island.hidden || [])] : []),
+    ...(event.outcomes || []).flatMap(o => o.finds || []), ...(event.island ? [...event.island.chests.flat(), ...(event.island.hidden || []), ...(event.island.pickups || [])] : []),
     ...(event.trade ? [...event.trade.oneOf, ...event.trade.always] : []),
     ...(event.boost ? [...event.boost.needs, ...(event.boost.uses ? [event.boost.uses] : [])] : [])], event.name))));
   check("Chances add up to 100 in every event", () => noneOf([
@@ -271,6 +286,22 @@ function checkHold() {
     const blocked = second.col === null;
     dragTo(second, 2, -1);
     return blocked && second.col === null;
+  });
+  check("Tapping an item shows its description and leaves it where it was", () => {
+    loadedDock();
+    const piece = pieces[0], tip = document.getElementById("tip"), before = String(piece.dock);
+    ["pointerdown", "pointerup"].forEach(type => pointer(type, ...pointOn(piece)));
+    return !drag && !tip.hidden && tip.textContent.includes(piece.item.text) && piece.col === null && String(piece.dock) === before;
+  });
+  check("The top of the page shows each supply, and how much the next stop will use", () => {
+    sailWith();
+    draw();
+    const shown = [...document.querySelectorAll("#supplies > span")];
+    const right = SUPPLIES.every((name, i) => shown[i].textContent.includes(`${supply(name)} `) && shown[i].textContent.includes(`${hungerAt(1)})`) && shown[i].title.includes(name));
+    remove(SUPPLIES[0]);
+    draw();
+    const worried = document.querySelector("#supplies span").className === "low";
+    return right && worried;
   });
   check("Hovering over an item shows its description", () => {
     loadedDock();
@@ -319,28 +350,42 @@ function checkDamage() {
     }
     return true;
   });
-  check("Planks dragged onto damage mend it and are used up", () => {
+  check("Planks lose one square for each square they mend, and stay where they were", () => {
+    for (const size of [1, 4, 8, 10]) {
+      sailWith("Planks");
+      const planks = pieces.find(p => p.item.name === "Planks"), full = squaresIn(planks), place = [planks.col, planks.row].join();
+      const edge = outerSquares().filter(([c, r]) => pieceAt(c, r) !== planks);
+      broken = spread(edge[0], edge, size);
+      pieces = pieces.filter(p => p === planks || isHammock(p));
+      const holes = broken.length, mended = Math.min(holes, full);
+      dragTo(planks, ...broken[0]);
+      if (broken.length !== holes - mended) return `mended ${holes - broken.length} of ${holes}`;
+      if (mended === full ? pieces.includes(planks) : squaresIn(planks) !== full - mended || [planks.col, planks.row].join() !== place) return `used the wrong amount to mend ${mended}`;
+    }
+    return true;
+  });
+  check("Planks dragged onto damage mend it", () => {
     sailWith("Planks");
     const planks = pieces.find(p => p.item.name === "Planks");
     const free = outerSquares().find(([c, r]) => !pieceAt(c, r));
     broken = [free];
     dragTo(planks, ...free);
-    return broken.length === 0 && !pieces.includes(planks);
+    return broken.length === 0 && message().includes("Squares repaired: 1");
   });
   check("Damage floods after the right number of stops, then spreads the right distance", () => {
     sailWith();
-    broken = [[4, 4]];
+    broken = [[5, 6]];
     drift(FLOOD_STOPS - 1);
     if (floodedSquares().length) return "flooded too soon";
     drift(1);
-    if (floodedSquares().join(" ") !== "4,4") return "the damaged square should flood first, on its own";
+    if (floodedSquares().join(" ") !== "5,6") return "the damaged square should flood first, on its own";
     drift(1);
-    const expected = cells(HOLD).filter(([c, r]) => Math.abs(c - 4) + Math.abs(r - 4) <= FLOOD_SPREAD);
+    const expected = cells(HOLD).filter(([c, r]) => Math.abs(c - 5) + Math.abs(r - 6) <= FLOOD_SPREAD);
     return floodedSquares().join(" ") === expected.join(" ") || `spread to ${floodedSquares().join(" ")}`;
   });
   check("The ship sinks when the whole hold is flooded, exactly when the warning says", () => {
     sailWith();
-    broken = [[4, 4]];
+    broken = [[5, 6]];
     const left = stopsToSink();
     drift(left - 1);
     if (phase !== "choose" || floodedSquares().length === cells(HOLD).length) return "sank too soon";
@@ -350,19 +395,19 @@ function checkDamage() {
   });
   check("Mending a hole drains its water, but not water from other holes", () => {
     sailWith("Planks", "Planks");
-    broken = [[1, 4], [7, 4]];
+    broken = [[1, 6], [10, 6]];
     drift(FLOOD_STOPS + 1);
     const before = floodedSquares().length;
     const [first, second] = pieces.filter(p => p.item.name === "Planks");
     repair(first, [broken[0]]);
     const between = floodedSquares();
     repair(second, [broken[0]]);
-    return between.length > 0 && between.length < before && between.map(String).includes("7,4") &&
+    return between.length > 0 && between.length < before && between.map(String).includes("10,6") &&
       floodedSquares().length === 0 && stopsToSink() === Infinity;
   });
   check("Planks found at the last moment can save a flooded ship", () => {
     sailWith();
-    broken = [[4, 4]];
+    broken = [[5, 6]];
     drift(stopsToSink() - 1);
     visit(stopWith({ finds: ["Planks"] }));
     const waiting = phase === "stow" && stopsToSink() === 0;
@@ -445,6 +490,111 @@ function checkCrew() {
     visit(quietStop);
     return missed.Food === 1;
   });
+  check("Food beside the Stove is cooked after one stop, and saves Food at the stop after it is eaten", () => {
+    sailWith();
+    const food = pieces.find(p => p.item.name === "Food");
+    addCargo("Stove");
+    const stove = pieces.find(p => p.item.name === "Stove");
+    const [c, r] = cells(food.shape)[0];
+    const spot = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, y]) => [food.col + c + x, food.row + r + y]).find(([x, y]) => fits(stove, x, y));
+    if (!spot) return "there was no room beside the Food";
+    [stove.col, stove.row] = spot;
+    const usual = hungerAt(1);
+    visit(quietStop);
+    if (!food.cooked || wellFed) return "it should be cooked after one stop, but not eaten yet";
+    if (!stove.locked) return "the Stove should be fixed in place";
+    visit(quietStop);
+    if (neededOf("Food") !== Math.max(0, usual - COOKED_SAVING) || neededOf("Water") !== usual) return "the next stop should need less Food, and as much Water";
+    remove("Food");
+    visit(quietStop);
+    return missed.Food === (usual > COOKED_SAVING ? 1 : 0) && neededOf("Food") === hungerAt(4) || "the saving should only last for one stop";
+  });
+  check("Raw food is eaten last, and makes everyone unhappy until the next stop", () => {
+    sailWith();
+    crew.forEach(person => { person.likes = "Water"; });
+    carry("Raw Pork");
+    const pork = pieces.find(p => p.item.name === "Raw Pork"), size = squaresIn(pork);
+    if (supply("Food") !== size + squaresIn(pieces.find(p => p.item.name === "Food"))) return "it should count as Food";
+    visit(quietStop);
+    if (squaresIn(pork) !== size || crew.some(person => moodOf(person) !== "Happy")) return "it was eaten before the other Food";
+    remove("Food");
+    visit(quietStop);
+    if (squaresIn(pork) !== size - hungerAt(2) || crew.some(person => moodOf(person) !== "Unhappy")) return "eating it should make everyone unhappy";
+    remove("Raw Pork");
+    carry("Food");
+    visit(quietStop);
+    return crew.every(person => moodOf(person) === "Happy") || "it should only last until the next stop";
+  });
+  check("Every raw food can be cooked, and then nobody minds eating it", () => {
+    for (const item of ITEMS.filter(one => one.raw)) {
+      sailWith();
+      remove("Food");
+      crew.forEach(person => { person.likes = "Water"; });
+      carry(item.name);
+      const raw = pieces.find(p => p.item === item);
+      raw.cooked = true;
+      if (looksOf(raw).name !== item.cooked || !item.cooked) return `${item.name} has no cooked name`;
+      visit(quietStop);
+      if (!wellFed || crew.some(person => moodOf(person) !== "Happy")) return `${item.cooked} was not a good meal`;
+    }
+    return true;
+  });
+  check("Grog needs a Cask, Hops and enough Water, and uses up the Hops and Water", () => {
+    const button = () => { draw(); return !document.getElementById("brew").hidden; };
+    sailWith("Hops");
+    if (button()) return "it was brewed without a Cask";
+    sailWith("Cask");
+    if (button()) return "it was brewed without Hops";
+    sailWith("Cask", "Hops");
+    const water = pieces.find(p => p.item.name === "Water"), full = water.shape;
+    water.shape = ["#"];
+    if (button()) return "it was brewed without enough Water";
+    water.shape = full;
+    const before = supply("Water");
+    if (!button()) return "there was no way to brew it";
+    press("brew");
+    return supply("Water") === before - BREW_WATER && !aboard("Hops") && aboard("Grog") && aboard("Cask") && holdIsLegal() && !button();
+  });
+  check("Grog cheers everyone up until the end of the next stop, which needs less Water", () => {
+    sailWith("Grog", "Grog");
+    crew[0].hurt = 3;
+    queasy = true;
+    if (crew.some(person => moodOf(person) !== "Unhappy")) return "they should start unhappy";
+    draw();
+    press("drink");
+    const happy = () => crew.every(person => moodOf(person) === "Happy");
+    if (!happy() || pieces.filter(p => p.item.name === "Grog").length !== 1) return "they should share one lot, and be happy";
+    if (neededOf("Water") !== Math.max(0, hungerAt(1) - GROG_SAVING) || neededOf("Food") !== hungerAt(1)) return "the next stop should need less Water, and as much Food";
+    if (!document.getElementById("drink").hidden) return "a second lot would be wasted";
+    visit(quietStop);
+    if (!happy()) return "it wore off too soon";
+    if (neededOf("Water") !== hungerAt(2) || document.getElementById("drink").hidden) return "the saving should only last for one stop";
+    visit(quietStop);
+    return !happy() || "it should wear off";
+  });
+  check("Food away from the Stove stays raw", () => {
+    sailWith();
+    const food = pieces.find(p => p.item.name === "Food");
+    addCargo("Stove");
+    const stove = pieces.find(p => p.item.name === "Stove");
+    const far = cells(HOLD).find(([c, r]) => fits(stove, c, r) && cells(food.shape).every(([x, y]) => Math.abs(food.col + x - c) + Math.abs(food.row + y - r) > 1));
+    [stove.col, stove.row] = far;
+    visit(quietStop);
+    return !food.cooked;
+  });
+  check("A Stove lies on the island until you pick it up, and then never again", () => {
+    const place = { name: "Test island", text: "", island: { risk: 2, rocks: 0, pickups: ["Stove"], chests: [[SUPPLIES[0]]] } };
+    const lying = () => island.chests.filter(chest => chest.pickup);
+    sailWith();
+    openIsland(place, "");
+    if (lying().length !== 1) return "there was no Stove";
+    openIsland(place, "");
+    if (lying().length !== 1) return "it should still be there if you left it";
+    send(crew[0], lying()[0].hex, 0.999);
+    if (!island.loot.includes("Stove")) return "it was not picked up";
+    openIsland(place, "");
+    return lying().length === 0;
+  });
   check("A healthy lockpicker can open a Chest, and nobody else can", () => {
     sailWith("Chest");
     crew.forEach(person => { person.picksLocks = false; });
@@ -526,10 +676,11 @@ function checkAbilities() {
       const planks = pieces.find(p => p.item.name === "Planks"), all = pieces;
       let kept = 0;
       for (let i = 0; i < 4000; i++) {
-        broken = [[4, 4]];
+        broken = [[5, 6]];
         repair(planks, [broken[0]]);
         if (broken.length) return "not repaired";
-        if (pieces.includes(planks) && planks.col !== null) kept++;
+        if (squaresIn(planks) === cells(planks.item.shape).length) kept++;
+        planks.shape = planks.item.shape;
         pieces = all;
       }
       return kept / 40;
@@ -566,8 +717,8 @@ function checkAbilities() {
   check("A sinking ship can be saved once, by someone healthy and lucky", () => {
     const sinkWith = (roll, hurt) => {
       SUPPLIES.forEach(name => { missed[name] = 0; });
-      broken = [[4, 4]];
-      leakAge = { "4,4": 90 };
+      broken = [[5, 6]];
+      leakAge = { "5,6": 90 };
       Object.assign(crew[0], { savesShip: 10, hurt });
       withRoll(roll, () => nextLeg());
       return phase;
@@ -709,6 +860,34 @@ function checkAreas() {
     setSail();
     return locked && phase === "choose" && !gate().disabled;
   });
+  check("What you find gets better in each area", () => {
+    for (const item of ITEMS.filter(one => one.qualities)) {
+      for (const i of AREAS.keys()) {
+        sailWith();
+        goTo(i);
+        visit(stopWith({ finds: [item.name] }));
+        const found = pieces.find(p => p.item === item);
+        if (looksOf(found).name !== item.qualities[i].name || !message().includes(item.qualities[i].name)) return `${item.name} was wrong in ${AREAS[i].name}`;
+        if (levelOf(item.name) !== 0) return "it should do nothing until it is stowed";
+        stow(found);
+        if (levelOf(item.name) !== i + 1 || !aboard(item.name)) return `${item.qualities[i].name} does not work`;
+      }
+    }
+    return true;
+  });
+  check("A Spyglass found in a Chest shows the dangers of the same choices straight away", () => {
+    sailWith("Chest");
+    offers = EVENTS.filter(event => event.outcomes).slice(0, 2);
+    crew[0].picksLocks = true;
+    draw();
+    const hidden = cardNotes().every(note => note.includes("You need a Spyglass"));
+    openChest();
+    pieces = pieces.filter(p => p.col !== null);
+    carry("Spyglass");
+    warned = true;
+    setSail();
+    return hidden && cardNotes().every(note => note.includes("Danger: "));
+  });
   check("Every area only offers its own events, with its own risks, prizes and score", () => {
     for (const [i, { risk: times, extraHit, bonus, distance: further }] of AREAS.entries()) {
       sailWith();
@@ -743,6 +922,42 @@ function checkStrangeThings() {
     if (!island.route || Math.abs(routeRisk() - 100 * (1 - 0.98 ** 9)) > 0.001) return "the risk gave the rock away";
     withRoll(0.999, sendCrew);
     return hexKey(island.places.get(crew[0])) === "5,4" && !island.land.get("6,4").unseen && routeTo([9, 4]) === null;
+  });
+  check("A Storm Lamp shows rocks in the fog, and a Beacon Lamp shows everything", () => {
+    for (const level of [1, 2, 3]) {
+      sailWith();
+      area = level - 1;
+      carry("Lamp");
+      visit(strange({ fog: true, ravine: true }));
+      const unseen = [...island.land.values()].filter(spot => spot.unseen);
+      const rocks = unseen.some(spot => spot.rock), ravine = unseen.some(spot => spot.ravine);
+      if (rocks !== level < 2 || ravine !== level < 3) return `level ${level} showed the wrong things`;
+    }
+    return true;
+  });
+  check("A ravine hidden by fog stops the crew, without using up Planks", () => {
+    landWith("Planks");
+    straightIsland({ 8: { unseen: true }, 9: { ravine: true, unseen: true }, 10: { unseen: true } });
+    island.selected = crew[0];
+    island.route = routeTo([12, 4]);
+    if (!island.route || bridgesNeeded(island.route).length) return "the route gave the ravine away";
+    withRoll(0.999, sendCrew);
+    island.selected = crew[0];
+    return hexKey(island.places.get(crew[0])) === "8,4" && aboard("Planks") && bridgesNeeded(routeTo([12, 4])).length === 1;
+  });
+  check("Rocks never shift into a ravine, or make anything harder to reach", () => {
+    for (let i = 0; i < 40; i++) {
+      sailWith();
+      visit(strange({ shifts: true, ravine: true }));
+      const before = [...island.land.values()].filter(spot => spot.rock).map(spot => hexKey(spot.hex)).join();
+      shiftRocks();
+      const spots = [...island.land.values()];
+      if (spots.filter(spot => spot.rock).map(spot => hexKey(spot.hex)).join() === before) return "nothing moved";
+      if (spots.some(spot => spot.rock && spot.ravine)) return "a rock is in the ravine";
+      const bridges = island.chests.map(chest => (findRoute(island.land, island.start, chest.hex, { planks: true }) || [[0, 0], [0, 0]]).filter(hex => (island.land.get(hexKey(hex)) || { ravine: true }).ravine).length);
+      if (bridges.join() !== "0,0,1") return `bridges needed: ${bridges.join()}`;
+    }
+    return true;
   });
   check("Every chest in the fog can be found in the end", () => {
     for (let i = 0; i < 40; i++) {
@@ -805,20 +1020,19 @@ function checkStrangeThings() {
     }
     return true;
   });
-  check("A ghost ship charges half, and only curses you if you trade", () => {
-    const ghost = { name: "Test ghost", text: "", trade: { oneOf: ["Rope"], always: ["Planks"], price: 0.5, curse: ["hurt", "hole"] } };
+  check("A ghost ship charges full price, and only curses you if you trade", () => {
+    const ghost = { name: "Test ghost", text: "", trade: { oneOf: ["Rope"], always: ["Planks"], curse: ["hurt", "hole"] } };
     const cursed = () => crew.filter(person => person.hurt).length + broken.length;
     const seen = { hurt: 0, hole: 0 };
     for (let i = 0; i < 40; i++) {
-      sailWith("Lamp", "Lamp");
+      sailWith("Lamp", "Chest");
       visit(ghost);
       stow(pieces.find(p => p.trader && p.item.name === "Planks"));
-      const lamps = pieces.filter(p => p.item.name === "Lamp");
-      unstow(lamps[0]);
-      if (deal().cost !== 2) return `Planks cost ${deal().cost}`;
+      unstow(pieces.find(p => p.item.name === "Lamp"));
+      if (deal().cost !== squaresIn(pieces.find(p => p.trader && p.item.name === "Planks"))) return `Planks cost ${deal().cost}`;
       setSail();
       if (phase !== "trade") return "it took too little";
-      unstow(lamps[1]);
+      unstow(pieces.find(p => p.item.name === "Chest"));
       setSail();
       if (phase === "trade" || cursed() !== 1) return "a trade should cost exactly one curse";
       if (broken.length) seen.hole++; else seen.hurt++;
@@ -848,6 +1062,109 @@ function checkStrangeThings() {
   });
 }
 
+function checkRelics() {
+  section = "Relics and the altar";
+  const temple = { name: "Test temple", text: "", island: { risk: 2, rocks: 0.2, altar: true, chests: [[SUPPLIES[0]]] } };
+  const leave = name => powers.push(name);
+  check("Each Relic is only found once in a voyage, and then Chests are found instead", () => {
+    for (let i = 0; i < 30; i++) {
+      sailWith();
+      const names = [];
+      RELICS.forEach(() => {
+        visit(stopWith({ finds: ["Relic"] }));
+        const found = pieces.find(p => p.col === null);
+        names.push(found.item.name);
+        pieces = pieces.filter(p => p !== found);
+        SUPPLIES.forEach(name => { missed[name] = 0; });
+      });
+      if ([...names].sort().join() !== RELICS.map(relic => relic.name).sort().join()) return `found ${names.join()}`;
+      visit(stopWith({ finds: ["Relic", "Rope"] }));
+      if (pieces.filter(p => p.col === null).map(p => p.item.name).join() !== "Chest,Rope" || message().includes("Relic")) return "a sixth Relic turned up";
+    }
+    reset();
+    return relicsLeft().length === RELICS.length || "a new voyage should have them all again";
+  });
+  check("Nothing gives away which Relic is which until it is on the altar", () => {
+    sailWith("Relic");
+    visit(temple);
+    draw();
+    const telling = RELICS.filter(({ name }) => document.getElementById("offstage").textContent.includes(name) || looksOf(pieces.find(p => countsAs(p, "Relic"))).name !== "Relic");
+    return noneOf(telling.map(relic => relic.name));
+  });
+  check("The altar is paved all round, clear of everything else, and within reach", () => {
+    for (let i = 0; i < 150; i++) {
+      const { land, start, altar, chests, fields } = makeIsland({ ...temple.island, fields: 2, chests: [["Food"], ["Water"], ["Chest"]] });
+      const paved = [altar, ...neighbours(altar)].map(hexKey);
+      if (paved.some(key => !land.get(key) || !land.get(key).paved || land.get(key).rock)) return "the paving is wrong";
+      if ([...chests.map(chest => chest.hex), ...fields.flatMap(field => field.hexes)].some(hex => paved.includes(hexKey(hex)))) return "something is on the paving";
+      if (!findRoute(land, start, altar, {})) return "the altar can't be reached";
+    }
+    return true;
+  });
+  check("Leaving Relics on the altar takes them out of the hold for good, and keeps their power and points", () => {
+    sailWith("Relic", "Relic");
+    const kinds = pieces.filter(p => countsAs(p, "Relic")).map(p => p.item.name), before = scoreParts().find(([what]) => what === "Relics kept")[1];
+    visit(temple);
+    crew.forEach(person => { person.hurt = 0; });
+    send(crew[0], island.altar, 0);
+    if (powers.length) return "someone who got hurt still left them there";
+    send(crew[1], island.altar, 0.999);
+    draw();
+    const shown = document.getElementById("powers").textContent;
+    return !aboard("Relic") && powers.join() === kinds.join() && kinds.every(name => shown.includes(name) && message().includes(name)) &&
+      scoreParts().find(([what]) => what === "Relics kept")[1] === before && before === 2 * SCORE.relic;
+  });
+  check("The altar does nothing without a Relic", () => {
+    sailWith();
+    visit(temple);
+    send(crew[0], island.altar, 0.999);
+    return powers.length === 0 && message().includes("Nothing aboard fits");
+  });
+  check("The Drowned Idol slows floods", () => {
+    sailWith();
+    broken = [[5, 6]];
+    leakAge = { "5,6": FLOOD_STOPS + 1 };
+    const before = floodedSquares().length, left = stopsToSink();
+    leave("Drowned Idol");
+    return floodedSquares().length < before && stopsToSink() > left;
+  });
+  check("The Hollow Compass shows the exact danger of everywhere without a Spyglass", () => {
+    sailWith();
+    leave("Hollow Compass");
+    return noneOf(EVENTS.filter(event => !event.trade).filter(event => { offers = [event, event]; draw(); return !/\d+%/.test(cardNotes()[0]) || cardNotes()[0].includes("Might"); }).map(event => event.name));
+  });
+  check("The Black Pearl stops anyone being unhappy or lured", () => {
+    sailWith();
+    leave("Black Pearl");
+    crew[0].hurt = 2;
+    queasy = true;
+    return crew.every(person => moodOf(person) === "Content") && risk(EVENTS.find(event => event.lure)) === 0;
+  });
+  check("The Tide Tablet grows the hold, which still floods, breaks and carries cargo as it should", () => {
+    do { sailWith("Relic"); } while (!pieces.some(p => p.item.name === "Tide Tablet"));
+    const before = cells(hold).length;
+    visit(temple);
+    send(crew[0], island.altar, 0.999);
+    if (cells(hold).length <= before) return "it didn't grow";
+    leaveIsland();
+    const extra = cells(hold).filter(([c, r]) => HOLD[r][c] !== "#");
+    addCargo("Stove");
+    const stove = pieces[pieces.length - 1];
+    if (!extra.every(([c, r]) => fits(stove, c, r))) return "nothing fits in the new squares";
+    for (let i = 0; i < 40; i++) { damageHull(["collision", "cannonball"]); if (!holdIsLegal()) return "the hold went wrong"; broken = []; }
+    broken = [extra[0]];
+    leakAge = { [extra[0]]: 90 };
+    if (floodedSquares().length !== cells(hold).length) return "the new squares don't flood";
+    reset();
+    return cells(hold).length === before || "a new voyage should have the usual hold";
+  });
+  check("The Whispering Bell makes the multiplier climb faster", () => {
+    sailWith();
+    leave("Whispering Bell");
+    visit(quietStop);
+    return Math.abs(multiplier() - 1 - AREAS[0].distance * BELL_BOOST) < 0.001;
+  });}
+
 function checkSailing() {
   section = "Choosing where to sail";
   check("There are always two different choices, and never where you just were", () => {
@@ -861,12 +1178,36 @@ function checkSailing() {
     }
     return true;
   });
-  check("Dangers only show with a Spyglass aboard", () => {
-    const shown = (...items) => {
-      sailWith(...items);
-      return EVENTS.filter(event => !event.trade).map(event => { offers = [event, event]; draw(); return cardNotes()[0]; });
+  check("Each Spyglass shows more than the one before", () => {
+    const shown = level => {
+      sailWith();
+      if (level) { area = level - 1; carry("Spyglass"); area = 0; }
+      return EVENTS.map(event => { offers = [event, event]; draw(); return cardNotes()[0]; });
     };
-    return shown().every(note => !/\d/.test(note)) && shown("Spyglass").every(note => /\d+%/.test(note));
+    const [none, brass, silver, gold] = [0, 1, 2, 3].map(shown);
+    return noneOf(EVENTS.filter((event, i) => {
+      const holds = note => note.includes("Might ");
+      if (holds(none[i]) || holds(brass[i]) || !holds(silver[i]) || !holds(gold[i])) return true;
+      if (event.trade) return false;
+      return !none[i].includes("You need a Spyglass") || !/Danger: (none|low|medium|high)$/.test(brass[i]) || /\d+%/.test(silver[i]) || !/\d+%/.test(gold[i]);
+    }).map(event => event.name));
+  });
+  check("A Beacon Lamp warns of trouble, and is always right", () => {
+    let trouble = 0, fine = 0;
+    for (let i = 0; i < 80; i++) {
+      sailWith();
+      area = 2;
+      carry("Lamp");
+      nextLeg();
+      draw();
+      const [event] = offers;
+      const said = cardNotes()[0].includes("Beacon");
+      if (!event.outcomes) { if (said) return "it warned about a place with no outcomes"; continue; }
+      visit(event);
+      if (said !== broken.length > 0) return `${event.name}: ${said ? "a false alarm" : "no warning"}`;
+      if (said) trouble++; else fine++;
+    }
+    return (trouble > 5 && fine > 5) || "there were too few to tell";
   });
   check("Every trader can be offered with a Spyglass aboard", () => {
     sailWith("Spyglass");
@@ -882,7 +1223,7 @@ function checkSailing() {
       if (needs.length > 1) { carry(needs[0]); if (isBoosted(event)) return `${event.name} only needed ${needs[0]}`; }
       sailWith(...needs);
       if (!isBoosted(event)) return `${event.name} is not boosted by ${needs.join(" and ")}`;
-      const count = () => pieces.filter(p => p.item.name === uses && !p.trader).length;
+      const count = () => pieces.filter(p => countsAs(p, uses) && !p.trader).length;
       const quietly = { ...event, outcomes: event.outcomes.map(o => ({ ...o, finds: undefined, damage: undefined })) };
       visit(quietly);
       if (uses && count() !== 0) return `${event.name} did not use up ${uses}`;
@@ -957,6 +1298,30 @@ function checkIslands() {
       return true;
     });
   });
+  check("Fields are in the open, apart from each other, and within reach", () => {
+    for (const event of EVENTS.filter(e => e.island)) {
+      for (let i = 0; i < 60; i++) {
+        const { land, start, chests, fields } = makeIsland(event.island);
+        const all = fields.flatMap(field => field.hexes.map(hexKey));
+        if (fields.length !== (event.island.fields || 0) || repeated(fields.map(field => field.kind.name)).length) return `${event.name} has the wrong fields`;
+        if (repeated([...all, ...chests.map(chest => hexKey(chest.hex))]).length) return "something is on top of a field";
+        if (all.some(key => land.get(key).rock || land.get(key).ravine)) return "a field is on a rock or a ravine";
+        if (fields.some(field => !findRoute(land, start, field.hexes[0], {}))) return "a field is out of reach";
+      }
+    }
+    return true;
+  });
+  check("Crossing a field gives its item once, and only on a safe trip", () => {
+    landWith();
+    straightIsland();
+    island.fields = [{ kind: FIELDS[0], hexes: [[3, 4], [4, 4]], crossed: false }];
+    send(crew[0], [6, 4], 0);
+    if (island.loot.length || island.fields[0].crossed) return "someone who got hurt still brought it back";
+    send(crew[1], [6, 4], 0.999);
+    if (island.loot.join() !== FIELDS[0].gives) return `found ${island.loot.join()}`;
+    send(crew[1], [1, 4], 0.999);
+    return island.loot.length === 1 || "it was given twice";
+  });
   check("Clicking a hex picks that hex", () => {
     landWith();
     draw();
@@ -970,6 +1335,19 @@ function checkIslands() {
     const crossed = hexKey(island.places.get(crew[0])) === "5,4" && aboard("Hook");
     remove("Hook");
     return extra && crossed && !findRoute(island.land, island.start, [5, 4], {});
+  });
+  check("A Steel Grapple makes rocks safe, and only a Wraith Hook hops ravines", () => {
+    for (const level of [2, 3]) {
+      landWith();
+      area = level - 1;
+      carry("Hook");
+      straightIsland({ 3: { rock: true }, 9: { ravine: true } });
+      if (hexRisk([3, 4]) !== hexRisk([2, 4])) return "rocks are still risky";
+      if ((routeTo([12, 4]) !== null) !== (level === 3)) return `level ${level} was wrong about the ravine`;
+      if (routeTo([9, 4]) !== null) return "someone could stop over the ravine";
+    }
+    send(crew[0], [12, 4], 0.999);
+    return island.chests[0].open;
   });
   check("The Rope only makes far hexes safer", () => {
     landWith("Rope");
@@ -1133,7 +1511,7 @@ function runChecks() {
   canvas.setPointerCapture = () => {};   // the real one only works for a real mouse
   checkData();
   if (results.some(result => result.problem)) return "The game's rules weren't checked, because the lists need fixing first.";
-  [checkHold, checkDamage, checkCrew, checkAbilities, checkRecruits, checkScore, checkAreas, checkStrangeThings, checkSailing, checkTrading, checkIslands, checkVoyages].forEach(run => run());
+  [checkHold, checkDamage, checkCrew, checkAbilities, checkRecruits, checkScore, checkAreas, checkStrangeThings, checkRelics, checkSailing, checkTrading, checkIslands, checkVoyages].forEach(run => run());
   reset();
   return "";
 }

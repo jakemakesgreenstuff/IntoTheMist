@@ -1,11 +1,20 @@
 body { margin: 0; min-height: 100vh; background: #16262b; color: #e9dfc7; font: 16px/1.5 Georgia, serif; }
-main { max-width: 1040px; margin: 0 auto; padding: 20px 16px; }
-h1 { margin: 0; font-size: 30px; }
+main { max-width: 1200px; margin: 0 auto; padding: 20px 16px; }
+h1 { margin: 0; font-size: 28px; }
 p { margin: 4px 0 12px; color: #b9c4bd; }
 canvas { display: block; width: 100%; touch-action: none; cursor: grab; }
 button:disabled { opacity: 0.5; cursor: default; }
 button { font: inherit; padding: 6px 14px; color: #e9dfc7; background: #2b444b; border: 1px solid #55727a; border-radius: 4px; cursor: pointer; }
-#message { min-height: 3em; color: #e9dfc7; }
+#message { min-height: 3em; margin: 4px 0 8px; font-size: 17px; color: #e9dfc7; }
+/* The top of the page: the title, what is left aboard, then the score. */
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 28px; padding: 8px 16px; border: 1px solid #55727a; border-radius: 12px; }
+header p { margin: 0; }
+#supplies { display: flex; flex-wrap: wrap; gap: 4px 24px; }
+#supplies, #hull { font-size: 19px; color: #e9dfc7; }
+header small { font-size: 15px; color: #b9c4bd; }
+header .low, header .low small { color: #ff9a8a; }
+details { margin: 14px 0; color: #b9c4bd; }
+summary { cursor: pointer; }
 #board { position: relative; container-type: inline-size; }
 /* The sea gets stranger in the mist and the deep mist. */
 body { transition: background 1.5s; }
@@ -32,10 +41,15 @@ body[data-area="2"] { background: #1d1828; }
 #party .hurt { color: #ff9a8a; }
 #party em { margin-top: auto; color: #b9c4bd; }
 #party button[aria-pressed="true"], #choices button[aria-pressed="true"] { background: #37565f; border-color: #e0b04a; box-shadow: inset 0 0 0 2px #e0b04a; }
+/* The Relics left on an altar. */
+#powers { display: flex; flex-wrap: wrap; gap: 6px 10px; margin: 0 0 14px; padding: 0; list-style: none; font-size: 15px; }
+#powers[hidden] { display: none; }
+#powers li { padding: 5px 12px; border: 1px solid #8d6bb0; border-radius: 4px; }
+#powers strong { color: #c9aef0; }
 /* The score so far, then the final result and the leaderboard. */
-#score { float: right; margin: 8px 0 0; font-size: 18px; color: #e0b04a; }
+#score { margin-left: auto; font-size: 18px; color: #e0b04a; }
 #result { position: absolute; left: 53%; right: 1%; top: 9%; font-size: clamp(8px, 1.5cqw, 15px); }
-#result[hidden], #best[hidden], #score[hidden] { display: none; }
+#result[hidden], #best[hidden], #score[hidden], #supplies[hidden] { display: none; }
 #result h2, #best h2 { margin: 0 0 6px; font-size: 1.5em; color: #e0b04a; }
 #result h3 { margin: 14px 0 4px; font-size: 1.15em; }
 #best { max-width: 560px; margin: 20px 0; }

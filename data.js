@@ -3,49 +3,109 @@
 // The ship's hold, seen from above: stern (back) on the left, bow (front) on the right.
 // # is a usable square, . is not.
 const HOLD = [
-  ".#######..",
-  "#########.",
-  "##########",
-  "#########.",
-  ".#######..",
+  ".##########...",
+  "############..",
+  "#############.",
+  "##############",
+  "#############.",
+  "############..",
+  ".##########...",
 ];
 
 // How many squares along the edge of the hull one collision breaks.
-const HIT_SIZE = 3;
+const HIT_SIZE = 6;
 
 // How many stops a smashed square can go unrepaired before it floods. After that, the water spreads
 // FLOOD_SPREAD squares further at every stop. If the whole hold floods, the ship sinks.
 const FLOOD_STOPS = 2;
-const FLOOD_SPREAD = 2;
+const FLOOD_SPREAD = 3;
 
 // Every kind of item: its name, colour, shape, and the text shown when you hover over it.
 // "fixed" items can't be moved once you have set sail, unless damage knocks them loose.
-// "repairs" is how many smashed squares the item can mend. Mending uses it up.
+// "qualities" are the versions of an item, one for each of the AREAS. Which one you find depends on where
+// you are. Everywhere else in this file, use the plain name, such as "Lamp". What each one does is in game.js.
+// "counts" is the supply that an item counts as. "raw" food makes the crew unhappy, unless a Stove cooks it.
+// "cooked" is what an item is called once it has been cooked.
+// "icon" is the picture used for a supply at the top of the page.
+// "repairs: true" means the item can mend the hull. It loses one square for each smashed square it mends.
 const ITEMS = [
-  { name: "Water",       color: "#4f8fa8", shape: ["##", "##"],
-    text: "Fresh barrel water. Yer crew drinks at least one square each stop. Three dry stops and the voyage ends." },
-  { name: "Planks",      color: "#a9794a", shape: ["####"], repairs: 4,
-    text: "Sturdy timber. Patches up to four damaged hull squares and stops the flooding, and might prove handy ashore. Used up when spent." },
-  { name: "Lamp",        color: "#e0b04a", shape: ["#"],
-    text: "A steady flame against the dark. Improves your odds in gloomy places, and may reveal hidden paths ashore." },
-  { name: "Rope",        color: "#c2a878", shape: ["##", "#."],
+  { name: "Water",       color: "#4f8fa8", shape: [".##.", "####", ".##."], icon: "\u{1F4A7}",
+    text: "Fresh barrel water. Yer crew drinks at least two squares each stop. Three dry stops and the voyage ends." },
+  { name: "Planks",      color: "#a9794a", shape: ["####.", ".####"], repairs: true,
+    text: "Sturdy timber. Each square patches one damaged hull square and stops it flooding. Might prove handy ashore too." },
+  { name: "Lamp",        color: "#e0b04a", shape: ["##", "#."],
+    text: "A steady flame against the dark. Opens the way into the mist, improves your odds in gloomy places, and may reveal hidden things ashore.",
+    qualities: [
+      { name: "Tin Lamp", color: "#e0b04a", text: "" },
+      { name: "Storm Lamp", color: "#e6d08f", text: "Shows rocks hidden in fog." },
+      { name: "Beacon Lamp", color: "#fff0b8", text: "Burns through any fog, and dims when trouble waits at a destination." },
+    ] },
+  { name: "Rope",        color: "#c2a878", shape: ["###", "#.#", "##."],
     text: "Strong and well-tied. Lowers the risk of injury on far-off ground ashore." },
-  { name: "Cannon",      color: "#7b858a", shape: ["###", ".#."], fixed: true,
+  { name: "Cannon",      color: "#7b858a", shape: ["#####", ".#.#."], fixed: true,
     text: "Heavy iron for heavy trouble. Improves your odds in a Ship Battle. Needs cannonballs to fire." },
-  { name: "Chest",       color: "#b8653c", shape: ["##", "##"],
+  { name: "Chest",       color: "#b8653c", shape: ["####", "####"],
     text: "Locked tight. Someone with a talent for locks could open it and see what's inside." },
-  { name: "Relic",       color: "#8d6bb0", shape: ["##.", ".##"],
-    text: "Strange and old. Something about it feels wrong." },
-  { name: "Hook",        color: "#64a08a", shape: ["#..", "###"],
-    text: "A sturdy iron hook. Lets your crew haul themselves over rocky ground, and it's never used up." },
-  { name: "Food",        color: "#c9605a", shape: ["##"],
-    text: "Hardtack and salt pork. Yer crew chews through at least one square at every port o' call. Go three stops without and the whole crew starves, ending the voyage." },
-  { name: "Spyglass",    color: "#d3954f", shape: ["###"],
-    text: "Peer through the mist. While it's in the hold, you can see the dangers waiting at each destination." },
-  { name: "Cannonballs", color: "#5f6f86", shape: ["##.", "###"],
+  { name: "Hook",        color: "#64a08a", shape: ["..#", "..#", "#.#", "###"],
+    text: "Lets your crew haul themselves over rocky ground, and it's never used up.",
+    qualities: [
+      { name: "Iron Hook", color: "#64a08a", text: "Each rock is twice as risky as open ground." },
+      { name: "Steel Grapple", color: "#93b7bf", text: "Rocks are no riskier than open ground." },
+      { name: "Wraith Hook", color: "#b7a5e3", text: "Rocks are no riskier than open ground, and ravines can be hopped without Planks." },
+    ] },
+  { name: "Food",        color: "#c9605a", shape: ["##.", ".##"], icon: "\u{1F356}", cooked: "Cooked Food",
+    text: "Hardtack and salt pork. Yer crew chews through at least two squares at every port o' call. Go three stops without and the whole crew starves, ending the voyage." },
+  { name: "Spyglass",    color: "#d3954f", shape: ["#####", "#...."],
+    text: "Peer through the mist. While it's in the hold, you can see what waits at each destination.",
+    qualities: [
+      { name: "Brass Spyglass", color: "#d3954f", text: "Shows roughly how dangerous it is." },
+      { name: "Silver Spyglass", color: "#bcc7cd", text: "Shows roughly how dangerous it is, and what you might find." },
+      { name: "Gold Spyglass", color: "#efc93f", text: "Shows exactly how dangerous it is, and what you might find." },
+    ] },
+  { name: "Cannonballs", color: "#5f6f86", shape: ["..#..", ".###.", "#####"],
     text: "Iron shot for a cannon. Useless alone, and one set is used up in each battle." },
-  { name: "Hammock",     color: "#9fb36b", shape: ["##"], fixed: true,
+  { name: "Hammock",     color: "#9fb36b", shape: ["#.#", "###"], fixed: true,
     text: "A place to sleep. Every sailor who needs one must have one, or you can't set sail." },
+  { name: "Raw Chicken", color: "#e3b7a0", shape: [".#", "##"], counts: "Food", raw: true, cooked: "Cooked Chicken",
+    text: "Cook it beside a Stove. Eaten raw, it makes the whole crew unhappy until the next stop." },
+  { name: "Raw Pork",    color: "#e59aa0", shape: ["####", "#..#"], counts: "Food", raw: true, cooked: "Cooked Pork",
+    text: "Cook it beside a Stove. Eaten raw, it makes the whole crew unhappy until the next stop." },
+  { name: "Raw Goat",    color: "#d08d84", shape: ["#..", "###", "#.#"], counts: "Food", raw: true, cooked: "Goat Curry",
+    text: "Cook it beside a Stove. Eaten raw, it makes the whole crew unhappy until the next stop." },
+  { name: "Hops",        color: "#a4c24a", shape: ["#", "#"],
+    text: "Fresh and bitter. With a Cask and some Water aboard, they can be brewed into Grog." },
+  { name: "Cask",        color: "#8f6b45", shape: ["##.", "###"],
+    text: "Brews Grog from Hops and 2 squares of Water. It's never used up." },
+  { name: "Grog",        color: "#e0a640", shape: ["#", "#"],
+    text: "Share it out to make the whole crew happy until the end of the next stop, whatever is bothering them. That stop needs 2 squares less Water." },
+  { name: "Stove",       color: "#a7a3b8", shape: ["#"], fixed: true,
+    text: "Cooks any Food touching it, which takes one stop. After a cooked meal, the crew need less Food at the next stop." },
+];
+
+// Relics. They all look alike in the hold, apart from their shapes, until someone puts one on an altar. Then
+// it leaves the hold, and its power lasts for the rest of the voyage. Each is only ever found once in a
+// voyage. Everywhere else in this file, "Relic" means a random one that hasn't been found yet, or a
+// Chest if there are none left. What each one does is in game.js, which goes by its name.
+const RELIC_LOOK = { name: "Relic", color: "#8d6bb0", text: "Strange and old. Something about it feels wrong, as if it wants to be somewhere else." };
+const RELICS = [
+  { name: "Drowned Idol", icon: "\u{1F5FF}", shape: ["#", "#", "#"], power: "Floods spread more slowly." },
+  { name: "Hollow Compass", icon: "\u{1F9ED}", shape: [".#.", "###"], power: "The exact danger of every place is clear, even without a Spyglass." },
+  { name: "Black Pearl", icon: "\u26AB", shape: ["##", "##"], power: "Nobody aboard is ever unhappy, or lured by sirens." },
+  { name: "Tide Tablet", icon: "\u{1F30A}", shape: [".#", "##", "#."], power: "The hold has grown by a few squares." },
+  { name: "Whispering Bell", icon: "\u{1F514}", shape: ["#..", "###"], power: "The distance multiplier climbs half as fast again at every stop." },
+];
+ITEMS.push(...RELICS.map(relic => ({ ...relic, counts: "Relic", color: RELIC_LOOK.color, text: RELIC_LOOK.text })));
+const IDOL_SLOWS = 1;    // how many squares less far floods spread each stop with the Drowned Idol
+const BELL_BOOST = 1.5;  // how many times faster the score multiplier climbs with the Whispering Bell
+// The hold with the Tide Tablet. It must cover every square of HOLD, and be the same size overall.
+const GROWN_HOLD = [
+  "############..",
+  "############..",
+  "#############.",
+  "##############",
+  "#############.",
+  "############..",
+  "############..",
 ];
 
 // Who you can pick from at the start of a run, and how many you take.
@@ -84,10 +144,18 @@ const CACHE = ["Cannonballs", "Planks", "Food"];
 
 // How many squares of each supply the crew use per stop. They get hungrier the deeper they sail.
 const HUNGER = [
-  { fromStop: 1, uses: 1 },
-  { fromStop: 4, uses: 2 },
-  { fromStop: 8, uses: 3 },
+  { fromStop: 1, uses: 2 },
+  { fromStop: 4, uses: 4 },
+  { fromStop: 8, uses: 6 },
 ];
+
+// How many squares less Food the crew need at the stop after eating Food cooked on a Stove.
+const COOKED_SAVING = 2;
+
+// How many squares of Water it takes to brew Grog from Hops, and how many squares less Water the crew
+// need at the stop after drinking it.
+const BREW_WATER = 2;
+const GROG_SAVING = 2;
 
 // The crew use up some of each of these at every stop. After running out of one, they have
 // GRACE_STOPS stops to find more before the run ends. Each supply is counted separately.
@@ -102,7 +170,7 @@ const SCORE = {
   chest: 1,          // points for an island chest or cache: its distance from the boat x the island's risk x this
   hurt: 2,           // those points are multiplied by this if the person who opens it is hurt
   recruit: 50,       // points for each person who joins along the way
-  relic: 50,         // points for each Relic in the hold at the end
+  relic: 50,         // points for each Relic in the hold at the end, or left on an altar
 };
 const BEST_RUNS = 10;  // how many voyages the leaderboard keeps
 
@@ -125,23 +193,36 @@ const ROCK_RISK = 2;
 const FAR_HEXES = 6;
 const ROPE_RISK = 0.5;
 
+// The words a Spyglass uses for danger. Below the first number is low, and from the second is high.
+// "stop" is the chance of damage, and "island" is the chance of getting hurt on each hex, as percentages.
+const DANGER_LEVELS = { stop: [30, 50], island: [3, 5] };
+
 // The areas of the voyage, in order. You start in the first and choose when to sail on.
 //   after:    how many stops you must make in the area before, until the way onward appears
 //   needs:    what must be aboard to go there. It isn't used up.
 //   risk:     the risk of getting hurt on islands is multiplied by this
 //   extraHit: how many more squares each collision smashes
 //   bonus:    how many extra items, picked from BONUS_LOOT, come with every find. On an island
-//             they are in the last chest.
+//             they are in the last chest that can be reached without crossing a ravine.
 //   distance: how much the score multiplier goes up at every stop
 const AREAS = [
   { name: "Calm waters", after: 0, needs: [], risk: 1, extraHit: 0, bonus: 0, distance: 0.1,
     text: "Blue sky, and land never far away." },
-  { name: "The mist", after: 4, needs: ["Lamp"], risk: 1.25, extraHit: 1, bonus: 1, distance: 0.2,
+  { name: "The mist", after: 4, needs: ["Lamp"], risk: 1.25, extraHit: 2, bonus: 1, distance: 0.2,
     text: "Richer pickings and harder knocks. There is no way back." },
-  { name: "The deep mist", after: 4, needs: ["Lamp", "Spyglass"], risk: 1.5, extraHit: 2, bonus: 2, distance: 0.3,
+  { name: "The deep mist", after: 4, needs: ["Lamp", "Spyglass"], risk: 1.5, extraHit: 4, bonus: 2, distance: 0.3,
     text: "Nobody who charted it came home. There is no way back." },
 ];
 const BONUS_LOOT = ["Food", "Water", "Planks"];
+
+// Patches of ground on islands. Crossing one gives you the item it "gives", once each visit.
+const FIELDS = [
+  { name: "Hop Field", gives: "Hops", color: "#86a83a", icon: "\u{1F33F}" },
+  { name: "Chicken Run", gives: "Raw Chicken", color: "#b98d58", icon: "\u{1F414}" },
+  { name: "Pig Wallow", gives: "Raw Pork", color: "#86654f", icon: "\u{1F416}" },
+  { name: "Goat Hill", gives: "Raw Goat", color: "#9c9f7c", icon: "\u{1F410}" },
+];
+const FIELD_SIZE = 4;    // the most hexes in each one
 
 // Ships are named with one word from each list, such as the Crimson Gull.
 const SHIP_FIRST = ["Crimson", "Salty", "Sorry", "Laughing", "Black", "Drunken", "Gilded", "Hollow", "Merry", "Second", "Weeping", "Lucky"];
@@ -172,20 +253,22 @@ const LURED = { Happy: 0, Content: 20, Unhappy: 70 };
 // chest holds, from the nearest to the furthest from the boat.
 //   "hidden" is what an extra chest holds, which only shows up if you have a Lamp aboard.
 //   With "ravine: true" a ravine splits the island, and the last chest is on the far side.
-//   "fog: true" hides rocks until the crew are next to them. "shifts: true" moves them after every trip.
+//   "altar: true" adds an altar with paving around it, where Relics can be left.
+//   "fields" is how many different FIELDS the island has, picked at random.
+//   "pickups" are items lying in the open. You can only find each one once in a voyage.
+//   "fog: true" hides rocks and ravines until the crew are next to them. "shifts: true" moves them after every trip.
 // "boost" means having every item in "needs" aboard switches outcomes to their "boosted" chances.
 // If there is a "uses" item, one of them is used up.
 // A trader has "trade" instead of outcomes: everything in "always", plus one pick from "oneOf".
-//   "price" is how many squares you pay for each one you take, if it isn't 1. "curse" lists what
-//   might happen to you after a trade: "hurt" (someone gets hurt) or "hole" (one hole in the hull).
+//   "curse" lists what might happen to you after a trade: "hurt" (someone gets hurt) or "hole" (one hole in the hull).
 const EVENTS = [
   // ----- Calm waters -----
   { name: "Quiet Island", areas: [1], called: "{name}", text: "A quiet island. Palm trees, a still beach, and no footprints.",
     names: ["Parrot's Rest", "Little Biscuit", "Saint Agnes", "Turtleback", "Widow's Garden"],
-    island: { risk: 2, rocks: 0.18, chests: [["Food"], ["Water"], ["Cannonballs"]] } },
+    island: { risk: 2, rocks: 0.18, fields: 1, chests: [["Food"], ["Water"], ["Cannonballs"]] } },
   { name: "Overgrown Island", areas: [1], called: "{name}", text: "An overgrown island. Something in the trees goes quiet as you land.",
     names: ["Bramble Cay", "Old Tangle", "Green Molly", "The Thicket", "Snakeroot"],
-    island: { risk: 4, rocks: 0.28, ravine: true, hidden: ["Chest"], chests: [["Rope"], ["Food", "Food"], ["Lamp"], ["Relic", "Water"]] } },
+    island: { risk: 4, rocks: 0.28, fields: 1, ravine: true, hidden: ["Chest"], chests: [["Rope"], ["Food", "Food"], ["Lamp"], ["Relic", "Water"]] } },
   { name: "Stranded Shipwreck", areas: [1], called: "The wreck of the {ship}", text: "She {fate}. Her lamps are still lit.", outcomes: [
     { chance: 60, text: "You strip the wreck of anything useful.", finds: ["Planks", "Rope", "Hook"] },
     { chance: 40, text: "You scrape the rocks getting close, but salvage some timber.", finds: ["Planks"], damage: ["collision"] },
@@ -220,40 +303,45 @@ const EVENTS = [
   // ----- The mist -----
   { name: "Fogbound Island", areas: [2], called: "{name}", text: "An island wrapped in fog. You can only see the ground around your feet.",
     names: ["Lost Sunday", "Grey Hannah", "The Muffled Isle", "Nobody's Acre", "Whisper Cay"],
-    island: { risk: 3, rocks: 0.22, fog: true, chests: [["Water"], ["Food", "Planks"], ["Spyglass"]] } },
+    island: { risk: 3, rocks: 0.22, fields: 2, fog: true, pickups: ["Stove"], chests: [["Water"], ["Food", "Planks"], ["Spyglass"]] } },
   { name: "Whirlpool", areas: [2], called: "{name}", text: "A whirlpool, turning slowly. It has swallowed better ships than yours.",
     names: ["The Drain", "Old Dizzy", "The Devil's Teacup", "Mother's Spoon"], outcomes: [
-    { chance: 60, text: "It spins you round and spits you out, along with someone else's cargo.", finds: ["Chest", "Food"], spin: true },
+    { chance: 60, text: "It spins you round and spits you out, along with someone else's cargo.", finds: ["Chest", "Food", "Lamp"], spin: true },
     { chance: 40, text: "It spins you round and throws you against the rocks.", damage: ["collision"], spin: true },
   ] },
   { name: "Sea Creature", areas: [2], called: "{name}", text: "Something with too many arms has taken an interest in your hold.",
     names: ["Long Meg", "The Collector", "Uncle Inkwell", "Old Many-Hands"],
     boost: { needs: ["Cannon", "Cannonballs"], uses: "Cannonballs", text: "Your cannon roars." }, outcomes: [
-    { chance: 45, boosted: 80, text: "It thinks better of it, and drops what it was holding.", finds: ["Chest", "Water"] },
+    { chance: 45, boosted: 80, text: "It thinks better of it, and drops what it was holding.", finds: ["Chest", "Water", "Hook"] },
     { chance: 55, boosted: 20, text: "It cracks the hull and reaches inside.", damage: ["collision"], grab: true },
   ] },
 
+  // ----- The mist and the deep mist -----
+  { name: "Nameless Temple", areas: [2, 3], called: "{name}", text: "Black steps, worn by something that wasn't feet, climb to an altar older than the sea. The stones are warm.",
+    names: ["Yhl-Gothar", "The Listening Stones", "The Place Beneath", "Where It Dreams", "The Wrong Angle"],
+    island: { risk: 3, rocks: 0.2, altar: true, fields: 1, chests: [["Food"], ["Water"], ["Chest"]] } },
+
   // ----- The deep mist -----
-  { name: "Shifting Island", areas: [3], called: "{name}", text: "An island that won't hold still. The rocks move whenever you do.",
+  { name: "Shifting Island", areas: [3], called: "{name}", text: "An island half hidden in fog, that won't hold still. The rocks move whenever you do.",
     names: ["The Unfinished Isle", "Yesterday", "The Island That Blinked", "Elsewhere", "Not Here"],
-    island: { risk: 4, rocks: 0.25, shifts: true, chests: [["Food"], ["Water"], ["Relic", "Chest"]] } },
+    island: { risk: 4, rocks: 0.25, fields: 2, shifts: true, fog: true, ravine: true, chests: [["Food"], ["Water", "Hook"], ["Relic", "Chest"]] } },
   { name: "Ghost Ship", areas: [3], called: "The ghost of the {ship}", text: "She {fate}. Her crew would still like to trade.",
-    trade: { oneOf: ["Planks", "Chest"], always: ["Food", "Water"], price: 0.5, curse: ["hurt", "hole"] } },
+    trade: { oneOf: ["Planks", "Chest"], always: ["Food", "Water", "Lamp", "Cask"], curse: ["hurt", "hole"] } },
   { name: "Sirens", areas: [3], called: "{name}", text: "Singing, from the rocks. Only a happy crew can be trusted not to listen.", lure: true,
     names: ["The Choir", "Three Sisters", "The Sweet Rocks", "Lullaby Point"],
     boost: { needs: ["Relic"], text: "The Relic hums, and drowns out the song." }, outcomes: [
-    { text: "Nobody listens. The rocks are littered with what other ships left behind.", finds: ["Water", "Food"] },
+    { text: "Nobody listens. The rocks are littered with what other ships left behind.", finds: ["Water", "Food", "Cask", "Lamp"] },
     { text: "Someone at the wheel turns towards the song.", damage: ["collision", "collision"] },
   ] },
   { name: "Still Water", areas: [3], called: "{name}", text: "No wind and no waves. Something enormous is asleep underneath.",
     names: ["The Glass Mile", "The Held Breath", "Hush"], outcomes: [
-    { chance: 60, text: "You drift through in silence, gathering what others dropped in their hurry.", finds: ["Water", "Chest"] },
+    { chance: 60, text: "You drift through in silence, gathering what others dropped in their hurry.", finds: ["Water", "Chest", "Spyglass"] },
     { chance: 40, text: "It wakes.", damage: ["collision", "collision"] },
   ] },
   { name: "Drowned Temple", areas: [3], called: "{name}", text: "Steps lead down into the sea. The altar at the bottom has a space on it, about the size of a Relic.",
     names: ["The Sunken Bell", "The House of Salt", "The Ninth Stair"],
     boost: { needs: ["Relic"], uses: "Relic", text: "You put the Relic back where it belongs." }, outcomes: [
-    { chance: 30, boosted: 95, text: "The doors open, and the sea gives back what it took.", finds: ["Food", "Water", "Planks", "Chest"] },
+    { chance: 30, boosted: 95, text: "The doors open, and the sea gives back what it took.", finds: ["Food", "Water", "Planks", "Chest", "Spyglass"] },
     { chance: 70, boosted: 5, text: "The doors stay shut, and the water starts to rise.", damage: ["collision", "cannonball"] },
   ] },
 ];
