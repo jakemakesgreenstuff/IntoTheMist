@@ -1,0 +1,24 @@
+body { margin: 0; min-height: 100vh; background: #16262b; color: #e9dfc7; font: 16px/1.5 Georgia, serif; }
+main { max-width: 1040px; margin: 0 auto; padding: 20px 16px; }
+h1 { margin: 0; font-size: 30px; }
+p { margin: 4px 0 12px; color: #b9c4bd; }
+canvas { display: block; width: 100%; touch-action: none; cursor: grab; }
+button:disabled { opacity: 0.5; cursor: default; }
+button { font: inherit; padding: 6px 14px; color: #e9dfc7; background: #2b444b; border: 1px solid #55727a; border-radius: 4px; cursor: pointer; }
+#message { min-height: 3em; color: #e9dfc7; }
+#board { position: relative; container-type: inline-size; }
+/* The two destinations sit over the right side of the board, one above the other. */
+#choices { position: absolute; left: 53%; right: 1%; top: 9%; bottom: 3%; display: grid; grid-template-rows: 1fr 1fr; gap: 4%; }
+#choices[hidden] { display: none; }
+#choices button { padding: 3% 5%; text-align: left; font-size: clamp(9px, 1.7cqw, 17px); }
+#choices button:hover, #choices button:focus-visible { background: #37565f; border-color: #e0b04a; }
+#choices.crew { grid-template: 1fr 1fr 1fr / 1fr 1fr; gap: 3%; }
+#choices.crew button { font-size: clamp(8px, 1.5cqw, 15px); }
+#party { margin: 10px 0; }
+#party button[aria-pressed="true"], #choices button[aria-pressed="true"] { background: #37565f; border-color: #e0b04a; box-shadow: inset 0 0 0 2px #e0b04a; }
+/* The description shown when you hover over an item. */
+#tip { position: absolute; width: 32%; box-sizing: border-box; padding: 8px 12px; pointer-events: none; font-size: 15px;
+  line-height: 1.4; background: #101a1d; border: 1px solid #e0b04a; border-radius: 4px; }
+#tip[hidden] { display: none; }
+#choices strong { display: block; font-size: 1.4em; }
+#choices em { display: block; margin-top: 0.6em; color: #e0b04a; }

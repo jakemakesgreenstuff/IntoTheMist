@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Into the Mist: checks</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  /* The game runs out of sight while it is being checked. */
+  #offstage { position: absolute; left: -5000px; top: 0; width: 1040px; }
+  h2 { margin: 18px 0 4px; font-size: 20px; }
+  #summary { font-size: 20px; color: #e9dfc7; }
+  .pass { color: #8fbf87; }
+  .fail { color: #ff9a8a; font-weight: bold; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Into the Mist: checks</h1>
+  <p id="summary">Checking...</p>
+  <div id="results"></div>
+</main>
+
+<!-- The same parts as in index.html, because game.js needs them. -->
+<div id="offstage" aria-hidden="true">
+  <p id="message"></p>
+  <div id="board">
+    <canvas id="game" width="1040" height="540"></canvas>
+    <div id="choices" hidden></div>
+    <div id="tip" hidden><strong></strong><div></div></div>
+  </div>
+  <div id="party" hidden></div>
+  <button id="send" hidden>Send</button>
+  <button id="open" hidden>Open the Chest</button>
+  <button id="sail">Set sail</button>
+  <button id="reset">Start again</button>
+</div>
+
+<script>
+  // Count anything that goes wrong while the game's own files load. Browsers hide the details here.
+  let loadErrors = 0;
+  window.addEventListener("error", () => loadErrors++);
+</script>
+<script src="data.js"></script>
+<script>const dataErrors = loadErrors;</script>
+<script src="game.js"></script>
+<script src="checks.js"></script>
+</body>
+</html>
