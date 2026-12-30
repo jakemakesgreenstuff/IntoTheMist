@@ -213,7 +213,7 @@ function checkData() {
     return joined.length !== all.length || !cells(HOLD.map(row => row.replace(/\./g, "#"))).some(([col, row]) => all.every(([c, r]) => inHull(col + c, row + r)));
   }).map(item => item.name)));
   check("Items with special rules in game.js still exist", () =>
-    noneOf(unknown(["Food", "Hammock", "Planks", "Hook", "Rope", "Spyglass", "Lamp", "Chest", "Stove", "Hops", "Cask", "Grog", "Drowned Idol", "Hollow Compass", "Black Pearl", "Tide Tablet", "Whispering Bell"], "game.js")));
+    noneOf(unknown(["Food", "Hammock", "Planks", "Hook", "Rope", "Spyglass", "Lamp", "Chest", "Stove", "Hops", "Cask", "Grog", "Pump", "Drowned Idol", "Hollow Compass", "Black Pearl", "Tide Tablet", "Whispering Bell"], "game.js")));
   check("The grown hold covers all of the old one, and adds a few squares", () => GROWN_HOLD.length === HOLD.length && GROWN_HOLD.every(row => row.length === HOLD[0].length) &&
     cells(HOLD).every(([c, r]) => GROWN_HOLD[r][c] === "#") && cells(GROWN_HOLD).length > cells(HOLD).length);
   check("Every Relic is small, with a shape that no other item has", () => noneOf(RELICS.filter(({ shape }) =>
@@ -1116,17 +1116,20 @@ function checkStrangeThings() {
   check("Mild red stops cost exactly what their card says, and never end a voyage", () => {
     const mild = EVENTS.filter(event => nuisanceOf(event));
     for (const event of mild) {
-      const { loses = {}, unpaid, tires, gloom } = event.outcomes[0];
+      const { loses = {}, unpaid, tires, gloom, grab } = event.outcomes[0];
       sailWith("Planks", "Food", "Food", "Water");
       crew.forEach(person => { person.likes = "Water"; });
       const before = Object.fromEntries([...SUPPLIES, "Planks"].map(name => [name, supply(name)]));
+      const items = pieces.length;
       visit(event);
+      if (grab && pieces.length !== items - 1) return `${event.name} took the wrong number of items`;
+      if (grab) continue;
       for (const name in before) {
         const spent = before[name] - supply(name), want = (loses[name] || 0) + (SUPPLIES.includes(name) ? hungerAt(1) : 0);
         if (spent !== want) return `${event.name} used ${spent} ${name}, not ${want}`;
       }
       const hurt = crew.filter(person => person.hurt).length, sad = crew.filter(person => !person.hurt && moodOf(person) !== "Happy").length;
-      if (broken.length || hurt !== (tires ? 1 : 0) || sad !== (gloom ? 1 : 0) || phase !== "choose") return `${event.name} did something else`;
+      if (broken.length || hurt !== (tires ? 1 : 0) || sad !== (gloom === "everyone" ? crew.length : gloom ? 1 : 0) || phase !== "choose") return `${event.name} did something else`;
       visit(quietStop);
       if (crew.filter(person => moodOf(person) !== "Happy").length !== hurt + sad) return `${event.name} should last through the next stop`;
       visit(quietStop);
@@ -1239,6 +1242,29 @@ function checkRelics() {
     visit(temple);
     send(crew[0], island.altar, 0.999);
     return powers.length === 0 && message().includes("Nothing aboard fits");
+  });
+  check("A Pump slows floods while it is in the hold, and works alongside the Drowned Idol", () => {
+    sailWith();
+    broken = [[5, 6]];
+    leakAge = { "5,6": FLOOD_STOPS + PUMP_DELAY + 1 };
+    const seen = () => [floodedSquares().length, stopsToSink()];
+    const [wet, left] = seen();
+    addCargo("Pump");
+    const pump = pieces[pieces.length - 1];
+    if (seen().join() !== [wet, left].join()) return "it should do nothing until it is stowed";
+    stow(pump);
+    const [pumped, longer] = seen();
+    if (pumped >= wet || longer <= left) return "it should slow the flood";
+    carry("Pump");
+    if (seen().join() !== [pumped, longer].join()) return "a second one should make no difference";
+    leakAge = { "5,6": FLOOD_STOPS + PUMP_DELAY - 1 };
+    if (floodedSquares().length) return "it should flood later";
+    leakAge = { "5,6": FLOOD_STOPS + PUMP_DELAY };
+    if (floodedSquares().length !== 1) return "it should still flood in the end";
+    leakAge = { "5,6": FLOOD_STOPS + PUMP_DELAY + 1 };
+    if (floodedSquares().length !== cells(HOLD).filter(([c, r]) => Math.abs(c - 5) + Math.abs(r - 6) <= FLOOD_SPREAD - PUMP_SLOWS).length) return "it should spread less far";
+    leave("Drowned Idol");
+    return seen()[1] > longer || "the Idol should still help";
   });
   check("The Drowned Idol slows floods", () => {
     sailWith();

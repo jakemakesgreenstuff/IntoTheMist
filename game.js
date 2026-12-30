@@ -319,13 +319,18 @@ function repair(piece, section) {
     (after === before ? "" : after ? " Some of the water drains away." : " The water drains away.")).trim());
 }
 
+// How many stops a hole can go unrepaired before it floods.
+function floodStops() {
+  return FLOOD_STOPS + (aboard("Pump") ? PUMP_DELAY : 0);
+}
+
 // Every hold square that is under water, or will be some stops later if nothing is repaired.
 // Water starts at a smashed square once it is old enough, then spreads FLOOD_SPREAD squares further
 // each stop. It is worked out from the damage each time, so mending a hole also drains its water.
 function floodedSquares(later = 0) {
   const age = square => (leakAge[square] || 0) + later;
-  const wet = new Set(), speed = Math.max(1, FLOOD_SPREAD - (hasPower("Drowned Idol") ? IDOL_SLOWS : 0));
-  for (let stage = Math.max(0, ...broken.map(age)); stage >= FLOOD_STOPS; stage--) {
+  const wet = new Set(), speed = Math.max(1, FLOOD_SPREAD - (hasPower("Drowned Idol") ? IDOL_SLOWS : 0) - (aboard("Pump") ? PUMP_SLOWS : 0));
+  for (let stage = Math.max(0, ...broken.map(age)); stage >= floodStops(); stage--) {
     for (let i = 0; i < speed; i++) {
       cells(hold).filter(([c, r]) => [[c - 1, r], [c + 1, r], [c, r - 1], [c, r + 1]].some(next => wet.has(String(next))))
         .forEach(square => wet.add(String(square)));
@@ -1246,7 +1251,10 @@ function sufferNuisance(outcome, losses) {
     victim.hurt = 2;
     report += ` ${victim.name} is hurt, and needs to sit out the next stop.`;
   }
-  if (outcome.gloom) {
+  if (outcome.gloom === "everyone") {
+    crew.forEach(person => { person.gloomyUntil = stops + 1; });
+    report += " The whole crew is unhappy until after the next stop.";
+  } else if (outcome.gloom) {
     const victim = pickRandom(crew);
     victim.gloomyUntil = stops + 1;
     report += ` ${victim.name} won't say what they saw, and is unhappy until after the next stop.`;
@@ -1257,9 +1265,9 @@ function sufferNuisance(outcome, losses) {
 // What a mild trouble will cost you, or nothing for any other event. Unlike danger, this needs no Spyglass.
 function nuisanceOf(event) {
   if (!event.threat || event.outcomes.some(outcome => outcome.damage)) return "";
-  return event.outcomes.map(({ loses = {}, unpaid, tires, gloom }) => {
+  return event.outcomes.map(({ loses = {}, unpaid, tires, gloom, grab }) => {
     const cost = Object.entries(loses).map(([name, amount]) => `${amount} ${name}`).join(" and ");
-    return [cost ? `Costs ${cost}` + (unpaid ? ", or a hole in the hull" : "") : "", tires ? "Someone gets hurt for a stop" : "", gloom ? "Someone ends up unhappy for a stop" : ""].filter(Boolean).join(". ");
+    return [cost ? `Costs ${cost}` + (unpaid ? ", or a hole in the hull" : "") : "", tires ? "Someone gets hurt for a stop" : "", gloom ? `${gloom === "everyone" ? "Everyone" : "Someone"} ends up unhappy for a stop` : "", grab ? "Takes something from your hold" : ""].filter(Boolean).join(". ");
   }).join(". ");
 }
 
@@ -1395,7 +1403,7 @@ function drawSupplies() {
   if (broken.length) {
     // While there is damage, say how long is left before it floods or sinks the ship.
     const flooded = floodedSquares().length, left = stopsToSink();
-    const untilFlood = FLOOD_STOPS - Math.max(...broken.map(hole => leakAge[hole] || 0));
+    const untilFlood = floodStops() - Math.max(...broken.map(hole => leakAge[hole] || 0));
     const note = !flooded ? `floods in ${plural(untilFlood)}` : phase === "over" ? "" : left ? `sinks in ${plural(left)}` : "repair now or sink";
     hull.push(["\u{1F30A}", `${flooded}/${total}`, note, true, `Flooding: ${flooded} of ${total} squares under water. ${note}`]);
   }

@@ -19,6 +19,9 @@ const HIT_SIZE = 6;
 // FLOOD_SPREAD squares further at every stop. If the whole hold floods, the ship sinks.
 const FLOOD_STOPS = 2;
 const FLOOD_SPREAD = 3;
+// With a Pump in the hold, holes take PUMP_DELAY stops longer to flood, and water spreads PUMP_SLOWS squares less far.
+const PUMP_DELAY = 2;
+const PUMP_SLOWS = 1;
 
 // Every kind of item: its name, colour, shape, and the text shown when you hover over it.
 // "fixed" items can't be moved once you have set sail, unless damage knocks them loose.
@@ -62,6 +65,8 @@ const ITEMS = [
     ] },
   { name: "Cannonballs", color: "#5f6f86", shape: [".##", "###"],
     text: "Iron shot for a cannon. Useless alone, and one set is used up in each battle." },
+  { name: "Pump",        color: "#c98b6b", shape: [".#.", ".#.", "###"],
+    text: "While it's in the hold, damage takes longer to flood and the water spreads more slowly. It won't mend the hole, though. One is enough." },
   { name: "Hammock",     color: "#9fb36b", shape: ["#.#", "###"], fixed: true,
     text: "A place to sleep. Every sailor who needs one must have one, or you can't set sail." },
   { name: "Raw Chicken", color: "#e3b7a0", shape: [".#", "##"], counts: "Food", raw: true, cooked: "Cooked Chicken",
@@ -272,7 +277,8 @@ const LURED = { Happy: 0, Content: 20, Unhappy: 70 };
 //   loses:  how many squares of cargo it uses up, such as { Food: 2 }
 //   unpaid: the damage it does instead, if there isn't enough aboard to lose
 //   tires:  true if someone is hurt until after the next stop
-//   gloom:  true if someone is unhappy until after the next stop
+//   gloom:  true if someone is unhappy until after the next stop, or "everyone" if they all are
+//   (grab, from the list above, works here too)
 // "lure: true" means there are no chances: the outcome with damage happens if anyone is LURED.
 // An island has "island" instead: "risk" is the chance of getting hurt per hex walked, as a
 // percentage, "rocks" is the share of hexes that are blocked, and "chests" lists what each
@@ -301,7 +307,7 @@ const EVENTS = [
     names: ["Bramble Cay", "Old Tangle", "Green Molly", "The Thicket", "Snakeroot"],
     island: { risk: 4, rocks: 0.28, fields: 1, ravine: true, hidden: ["Chest"], chests: [["Rope"], ["Food", "Food"], ["Lamp"], ["Relic", "Water"]] } },
   { name: "Stranded Shipwreck", areas: [1], called: "The wreck of the {ship}", text: "She {fate}. Her lamps are still lit.", outcomes: [
-    { chance: 60, text: "You strip the wreck of anything useful.", finds: ["Planks", "Rope", "Hook"] },
+    { chance: 60, text: "You strip the wreck of anything useful.", finds: ["Planks", "Pump", "Hook"] },
     { chance: 40, text: "You scrape the rocks getting close, but salvage some timber.", finds: ["Planks"], damage: ["collision"] },
   ] },
   { name: "Narrow Reef", areas: [1], called: "{name}", text: "A gap in the reef, with something glinting beyond it.",
@@ -310,7 +316,7 @@ const EVENTS = [
     { chance: 40, text: "The reef bites into the hull.", damage: ["collision"] },
   ] },
   { name: "Drifting Crates", areas: [1], called: "Cargo from the {ship}", text: "Crates bobbing on the swell, with no ship in sight.", outcomes: [
-    { chance: 65, text: "You haul the good crates aboard.", finds: ["Food", "Rope"] },
+    { chance: 65, text: "You haul the good crates aboard.", finds: ["Food", "Rope", "Pump"] },
     { chance: 35, text: "Every crate is empty, and nailed shut from the inside." },
   ] },
   { name: "Dark Lighthouse", areas: [1], called: "{name}", text: "A lighthouse. Its light went out years ago. Tonight it turns.",
@@ -339,7 +345,7 @@ const EVENTS = [
   ] },
   { name: "Trade Post", areas: [1, 2], called: "{name}", text: "A trade post. Lanterns on a jetty, and someone waving you in.",
     names: ["The Rusty Anchor", "Honest Tom's", "Barnacle Bess's", "The Last Lantern"],
-    trade: { oneOf: ["Food", "Water"], always: ["Rope", "Cannonballs", "Lamp"] } },
+    trade: { oneOf: ["Food", "Water"], always: ["Rope", "Cannonballs", "Lamp", "Pump"] } },
 
   // ----- The mist -----
   { name: "Fogbound Island", areas: [2], called: "{name}", text: "An island wrapped in fog. You can only see the ground around your feet.",
@@ -360,10 +366,10 @@ const EVENTS = [
   { name: "Tangled Rigging", areas: [2], threat: true, text: "The ropes have knotted themselves in the night. Someone will have to climb up.", outcomes: [
     { chance: 100, text: "The knots come loose, all at once.", tires: true },
   ] },
-  { name: "Cold Fog", areas: [2, 3], threat: true, text: "A fog that gets into your boots, and then into your thoughts.", outcomes: [
+  { name: "Cold Fog", areas: [2], threat: true, text: "A fog that gets into your boots, and then into your thoughts.", outcomes: [
     { chance: 100, text: "It lifts in the end, but it leaves something behind.", gloom: true },
   ] },
-  { name: "Foul Current", areas: [2, 3], threat: true, text: "The sea is running the wrong way, and it wants you to come too.", outcomes: [
+  { name: "Foul Current", areas: [2], threat: true, text: "The sea is running the wrong way, and it wants you to come too.", outcomes: [
     { chance: 100, text: "You row against it for hours. It's thirsty work.", loses: { Water: 4 } },
   ] },
 
@@ -373,6 +379,12 @@ const EVENTS = [
     island: { risk: 3, rocks: 0.2, altar: true, fields: 1, chests: [["Food"], ["Water"], ["Chest"]] } },
 
   // ----- The deep mist -----
+  { name: "The Other Ship", areas: [3], threat: true, text: "She is exactly like yours, down to the scratches. Your own crew are waving from her rail.", outcomes: [
+    { chance: 100, text: "By morning she has gone. Nobody wants to say which of you was the real one.", grab: true },
+  ] },
+  { name: "The Voice Below", areas: [3], threat: true, text: "Something under the ship is saying everyone's name, slowly, as if it is learning them.", outcomes: [
+    { chance: 100, text: "It stops when it reaches the last of you. Nobody sleeps.", gloom: "everyone" },
+  ] },
   { name: "Shifting Island", areas: [3], called: "{name}", text: "An island half hidden in fog, that won't hold still. The rocks move whenever you do.",
     names: ["The Unfinished Isle", "Yesterday", "The Island That Blinked", "Elsewhere", "Not Here"],
     island: { risk: 4, rocks: 0.25, fields: 2, shifts: true, fog: true, ravine: true, chests: [["Food"], ["Water", "Hook"], ["Relic", "Chest"]] } },
