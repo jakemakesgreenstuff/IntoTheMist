@@ -265,10 +265,11 @@ function checkData() {
     .filter(o => o.recruit !== undefined && !(o.recruit >= 0 && o.recruit <= 100)).map(o => `${event.name} has a recruit chance of ${o.recruit}`))));
   check("There are at least three events, each with its own name", () =>
     EVENTS.length >= 3 && noneOf(repeated(EVENTS.map(event => event.name)).map(name => `${name} is listed twice`)));
-  check("Every event has outcomes, an island or a trade, and only one of them", () => noneOf(EVENTS
-    .filter(event => [event.outcomes, event.island, event.trade].filter(Boolean).length !== 1).map(event => event.name)));
+  check("Every event has outcomes, an island, a dive or a trade, and only one of them", () => noneOf(EVENTS
+    .filter(event => [event.outcomes, event.island, event.trade, event.dive].filter(Boolean).length !== 1).map(event => event.name)));
   check("Everything events give, sell or need is a real item", () => noneOf(EVENTS.flatMap(event => unknown([
     ...(event.outcomes || []).flatMap(o => [...(o.finds || []), ...Object.keys(o.loses || {})]), ...(event.island ? [...event.island.chests.flat(), ...(event.island.hidden || []), ...(event.island.pickups || [])] : []),
+    ...(event.dive ? [...event.dive.loot, event.dive.hidden, event.dive.strange].filter(Boolean) : []),
     ...(event.trade ? [...event.trade.oneOf, ...event.trade.always] : []),
     ...(event.boost ? [...event.boost.needs, ...(event.boost.uses ? [event.boost.uses] : [])] : [])], event.name))));
   check("Chances add up to 100 in every event", () => noneOf([
@@ -1374,16 +1375,36 @@ function checkRelics() {
 
 function checkSailing() {
   section = "Choosing where to sail";
-  check("There are always two different choices, and never where you just were", () => {
+  check("There are always two different kinds of choice, and never the kind you just visited", () => {
     sailWith();
-    for (let i = 0; i < 300; i++) {
+    for (let i = 0; i < 600; i++) {
       const last = EVENTS[i % EVENTS.length];
-      area = last.areas[0] - 1;
+      area = pickRandom(last.areas) - 1;
       SUPPLIES.forEach(name => { missed[name] = 0; });
-      nextLeg(last);
-      if (offers.length !== 2 || offers[0].name === offers[1].name || offers.some(event => event.name === last.name && !event.threat)) return false;
+      visited = [kindOf(last)];
+      nextLeg();
+      if (offers.length !== 2 || kindOf(offers[0]) === kindOf(offers[1])) return `offered ${offers.map(event => event.name).join(" and ")}`;
+      if (offers.some(event => kindOf(event) === kindOf(last) && !event.threat)) return `offered ${kindOf(last)} twice in a row`;
     }
     return true;
+  });
+  check("Whole voyages never make the same kind of stop twice in a row", () => {
+    for (let i = 0; i < 15; i++) {
+      playVoyage(i % 2 === 0);
+      const again = visited.find((kind, stop) => stop && kind === visited[stop - 1]);
+      if (again) return `${again} came up twice in a row`;
+      if (visited.length !== stops) return "a stop was not remembered";
+    }
+    return true;
+  });
+  check("Places not visited lately come up more often", () => {
+    const count = history => {
+      reset();
+      visited = history;
+      return Array.from({ length: 2000 }, () => pickFresh(EVENTS.filter(event => ["Trade Post", "Narrow Reef"].includes(event.name)))).filter(event => event.name === "Trade Post").length;
+    };
+    const recent = count(["trader", "Ship Battle"]), never = count([]);
+    return recent > 250 && recent < 550 && never > 850 || `${recent} and ${never} times in 2000`;
   });
   check("Each Spyglass shows more than the one before", () => {
     const shown = level => {
@@ -1528,6 +1549,108 @@ function checkTrading() {
   });
 }
 
+// A wreck with three things on the same side: two close together, and one far away.
+function plainWreck(special = {}) {
+  visit({ name: "Test wreck", text: "", dive: { risk: 1, loot: ["Rope"] } });
+  const kind = WRECK_BOXES[0];
+  dive.water = makeSea();
+  dive.finds = [[[6, 4], "Rope"], [[8, 4], "Planks"], [[0, 8], "Pump"]].map(([hex, item]) => ({ hex, item, kind, opened: false, ...special }));
+  dive.plan = [];
+  dive.selected = crew[0];
+}
+
+function checkDives() {
+  section = "Dives";
+  check("Dive settings are sensible", () => noneOf(EVENTS.filter(event => event.dive).filter(({ dive: { risk, loot, timbers = 0, empties = 0 } }) =>
+    !(risk >= 0 && risk <= 10) || !loot.length || timbers > 8 || loot.length + empties > 8).map(event => event.name)));
+  check("Everything on a wreck can be brought up in one breath without a Hook", () => {
+    for (const event of EVENTS.filter(e => e.dive)) {
+      for (let i = 0; i < 60; i++) {
+        const extra = ["Relic", "Relic", "Food"].slice(0, i % 4);     // bonus finds need room too
+        const { water, finds } = makeWreck({ ...event.dive, loot: [...event.dive.loot, ...extra] });
+        if (finds.length !== event.dive.loot.length + extra.length + (event.dive.empties || 0) + (event.dive.hidden ? 1 : 0) + (event.dive.strange ? 1 : 0)) return "something is missing";
+        if (repeated(finds.map(find => hexKey(find.hex))).length) return "two things are in the same place";
+        for (const { hex } of finds) {
+          const route = findRoute(water, DIVE_START, hex, {});
+          if (!route || breathFor(route) > BREATH || water.get(hexKey(hex)).rock) return `nobody could reach ${hexKey(hex)}`;
+        }
+      }
+    }
+    return true;
+  });
+  check("Clicking things plans a dive, but only as far as the diver's breath", () => {
+    sailWith();
+    plainWreck();
+    const [near, beside, far] = dive.finds, click = find => { pointer("pointerdown", ...hexCentre(find.hex)); pointer("pointerup", ...hexCentre(find.hex)); };
+    click(near);
+    click(beside);
+    if (dive.plan.join() !== [near, beside].join() || breathFor(diveRoute(), 2) !== 4 + 2 + 4 + CARRYING) return `the dive takes ${breathFor(diveRoute(), 2)} breath`;
+    click(far);
+    if (dive.plan.length !== 2 || !message().includes("come up for air")) return "it let them go too far";
+    click(near);
+    if (dive.plan.length !== 1) return "clicking the first one again should go back to it";
+    pointer("pointerdown", ...hexCentre([13, 2]));
+    pointer("pointerup", ...hexCentre([13, 2]));
+    return !dive.plan.length && phase === "dive" || "clicking open water should clear the plan";
+  });
+  check("Deeper is riskier, and Rope makes the deepest part safer", () => {
+    sailWith();
+    plainWreck();
+    const shallow = depthRisk([6, 1]), deep = depthRisk([6, 7]);
+    carry("Rope");
+    return deep > shallow && depthRisk([6, 1]) === shallow && Math.abs(depthRisk([6, 7]) - deep * ROPE_RISK) < 0.001;
+  });
+  check("A good dive brings everything up, and tires the diver", () => {
+    sailWith();
+    plainWreck();
+    const person = crew[0], fresh = breathOf(person);
+    dive.plan = dive.finds.slice(0, 2);
+    withRoll(0.999, () => press("send"));
+    if (dive.loot.join() !== "Rope,Planks" || person.hurt) return `found ${dive.loot.join()}`;
+    if (breathOf(person) !== fresh - TIRING || dive.selected === person) return "someone fresher should be next";
+    press("sail");
+    return phase === "stow" && !dive && ["Rope", "Planks"].every(name => pieces.some(p => p.item.name === name && p.col === null)) || "the finds should be waiting to be stowed";
+  });
+  check("A bad dive hurts, finds nothing, and kills someone who was already hurt", () => {
+    sailWith();
+    plainWreck();
+    const person = crew[0], many = crew.length;
+    const drown = () => { dive.selected = person; dive.plan = [dive.finds[0]]; withRoll(0, sendDiver); };
+    drown();
+    if (person.hurt !== HURT_STOPS || dive.loot.length || dive.finds[0].opened) return "they should be hurt, with nothing to show for it";
+    drown();
+    if (crew.includes(person) || crew.length !== many - 1 || phase !== "dive") return "they should be lost";
+    crew = [crew[0]];
+    crew[0].hurt = 1;
+    dive.selected = crew[0];
+    dive.plan = [dive.finds[0]];
+    withRoll(0, sendDiver);
+    return phase === "over" && !dive && thisRun.ending.startsWith("Lost beneath the waves") || "the voyage should end";
+  });
+  check("A Lamp shows what is hidden, and a Hook gets past timbers", () => {
+    sailWith();
+    plainWreck();
+    dive.finds[0].hidden = true;
+    const before = findsSeen().length;
+    carry("Lamp");
+    if (before !== 2 || findsSeen().length !== 3) return "the Lamp made no difference";
+    neighbours(dive.finds[0].hex).forEach(hex => { dive.water.get(hexKey(hex)).rock = true; });
+    if (diveRoute([dive.finds[0]])) return "the timbers did nothing";
+    carry("Hook");
+    return Boolean(diveRoute([dive.finds[0]])) || "the Hook did nothing";
+  });
+  check("The button doesn't give away what is empty", () => {
+    sailWith();
+    plainWreck();
+    dive.plan = [dive.finds[0]];
+    draw();
+    const full = document.getElementById("send").textContent;
+    dive.finds[0].item = null;
+    draw();
+    return document.getElementById("send").textContent === full;
+  });
+}
+
 function checkIslands() {
   section = "Islands";
   EVENTS.filter(event => event.island).forEach(({ name, island: settings }) => {
@@ -1571,6 +1694,39 @@ function checkIslands() {
     if (island.loot.join() !== FIELDS[0].gives) return `found ${island.loot.join()}`;
     send(crew[1], [1, 4], 0.999);
     return island.loot.length === 1 || "it was given twice";
+  });
+  check("Island scenery uses pictures that exist", () => {
+    const { rocks, shrubs, animals, beach, logs, palms, trees } = SCENERY;
+    if (FIELDS.some(field => !GROUND.includes(field.ground) || !field.pictures.length)) return "a field has no ground or pictures";
+    if ([palms, trees].flat().some(n => !(n >= 0 && n < 8))) return "there is no such tree";
+    return [rocks, shrubs, animals, beach, logs, ...FIELDS.map(field => field.pictures)].flat().every(n => n >= 0 && n < 64) || "there is no such picture";
+  });
+  check("Scenery stays put, only rocks have boulders, and trees never hide anything that matters", () => {
+    const realProp = drawProp, realTree = drawTree;
+    let drawn = [];
+    drawProp = (number, x, y) => { drawn.push(["prop", number, x, y]); };
+    drawTree = (number, x, y) => { drawn.push(["tree", number, x, y]); };
+    try {
+      for (const event of EVENTS.filter(e => e.island)) {
+        for (let i = 0; i < 12; i++) {
+          landWith();
+          openIsland(giveName(event), "");
+          drawn = [];
+          draw();
+          const once = drawn;
+          drawn = [];
+          draw();
+          if (once.join() !== drawn.join()) return "it moved between drawings";
+          for (const spot of island.land.values()) {
+            const [x, y] = hexCentre(spot.hex), boulder = drawn.some(([kind, number, px, py]) => kind === "prop" && SCENERY.rocks.includes(number) && Math.hypot(px - x, py - y) < 20);
+            if (!spot.unseen && spot.rock !== boulder) return spot.rock ? "a rock has no boulder" : "a boulder is somewhere you can walk";
+            const matters = !spot.unseen && (spot.rock || spot.ravine) || island.chests.some(chest => !chest.hidden && hexKey(chest.hex) === hexKey(spot.hex));
+            if (matters && drawn.some(([kind, , px, py]) => kind === "tree" && Math.abs(px - x) < 60 && py - y > 25 && py - y < 110)) return "a tree hides something";
+          }
+        }
+      }
+    } finally { drawProp = realProp; drawTree = realTree; }
+    return true;
   });
   check("Clicking a hex picks that hex", () => {
     landWith();
@@ -1695,6 +1851,7 @@ function playVoyage(careful) {
     if (Math.random() < 0.5) travel();     // does nothing if the way isn't open
     visit(pickRandom(offers));
     if (phase === "island") exploreIsland(careful);
+    if (phase === "dive") exploreWreck(careful);
     if (phase === "trade") buySupplies();
     if (phase === "stow") {
       adrift.forEach(openContainer);
@@ -1718,6 +1875,20 @@ function exploreIsland(careful) {
     if (!routes.length) { leaveIsland(); return; }
     island.route = routes.sort((a, b) => a.length - b.length)[0];
     sendCrew();
+  }
+}
+
+function exploreWreck(careful) {
+  for (let turn = 0; phase === "dive" && turn < 40; turn++) {
+    if (!dive.selected && !careful) dive.selected = pickRandom(crew);
+    const reach = plan => { const route = diveRoute(plan); return route && breathFor(route, plan.length) <= breathOf(dive.selected); };
+    while (dive.selected) {
+      const next = findsSeen().find(find => !find.opened && !dive.plan.includes(find) && reach([...dive.plan, find]));
+      if (!next) break;
+      chooseFind(next);
+    }
+    if (!dive.plan.length) leaveDive();
+    else sendDiver();
   }
 }
 
@@ -1762,7 +1933,7 @@ function runChecks() {
   canvas.setPointerCapture = () => {};   // the real one only works for a real mouse
   checkData();
   if (results.some(result => result.problem)) return "The game's rules weren't checked, because the lists need fixing first.";
-  [checkHold, checkDamage, checkCrew, checkAbilities, checkRecruits, checkScore, checkAreas, checkStrangeThings, checkRelics, checkSailing, checkAdrift, checkTrading, checkIslands, checkVoyages].forEach(run => run());
+  [checkHold, checkDamage, checkCrew, checkAbilities, checkRecruits, checkScore, checkAreas, checkStrangeThings, checkRelics, checkSailing, checkAdrift, checkTrading, checkIslands, checkDives, checkVoyages].forEach(run => run());
   reset();
   return "";
 }

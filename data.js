@@ -47,7 +47,7 @@ const ITEMS = [
       { name: "Beacon Lamp", color: "#fff0b8", picture: 7, art: [11, 14], text: "Burns through any fog, and dims when trouble waits at a destination." },
     ] },
   { name: "Rope",        color: "#c2a878", picture: 47, art: [3, 3], shape: ["###", "###", "..#"],
-    text: "Strong and well-tied. Lowers the risk of injury on far-off ground ashore." },
+    text: "Strong and well-tied. Lowers the risk of injury on far-off ground ashore, and deep under water." },
   { name: "Cannon",      color: "#7b858a", picture: 3, art: [9, 6], shape: ["#####", ".#.#."], fixed: true,
     text: "Heavy iron for heavy trouble. Improves your odds in a Ship Battle. Needs cannonballs to fire." },
   { name: "Chest",       color: "#b8653c", picture: 4, art: [4, 8], shape: ["####", "####"],
@@ -246,14 +246,31 @@ const AREAS = [
   { name: "The deep mist", after: 4, needs: ["Lamp", "Spyglass"], risk: 1.5, extraHit: 4, bonus: 2, distance: 0.3,
     text: "Nobody who charted it came home. There is no way back." },
 ];
-const BONUS_LOOT = ["Food", "Water", "Planks"];
+// Something listed twice is twice as likely. More Planks than this mostly get left behind for lack of room.
+const BONUS_LOOT = ["Food", "Water", "Food", "Water", "Planks", "Hops"];
 
-// Patches of ground on islands. Crossing one gives you the item it "gives", once each visit.
+// The rows of art/island.png, in order.
+const GROUND = ["sand", "grass", "rock", "ravine", "bridge", "fog", "paving", "altar", "hops", "chickens", "pigs", "goats", "trodden"];
+// What is scattered over the islands. These are only for show. The numbers are places on art/props.png, which has 8 in each
+// row, so 0 to 7 are the first row. "palms" and "trees" are places in the row of trees on art/island.png. Not used yet: 5 a
+// wild pig, 18 and 19 cows, 45 pebbles, 54 coconuts, 55 a bottle, 57 an anchor, 63 a campfire.
+const SCENERY = {
+  rocks: [40, 41, 42, 43, 44, 46, 47],
+  shrubs: [24, 25, 26, 27, 28, 29, 30, 31, 32, 34, 35, 36, 37, 38, 39, 58],
+  animals: [59, 60],
+  beach: [33, 33, 48, 49, 50, 51, 52, 53, 56],
+  logs: [61, 62],
+  palms: [0, 1, 2, 3, 4],
+  trees: [0, 3, 5, 5, 6, 7, 7],
+};
+
+// Patches of ground on islands. Crossing one gives you the item it "gives", once each visit. "ground" is its
+// row above, and "pictures" are what stands on its hexes, from art/props.png.
 const FIELDS = [
-  { name: "Hop Field", gives: "Hops", color: "#86a83a", icon: "\u{1F33F}" },
-  { name: "Chicken Run", gives: "Raw Chicken", color: "#b98d58", icon: "\u{1F414}" },
-  { name: "Pig Wallow", gives: "Raw Pork", color: "#86654f", icon: "\u{1F416}" },
-  { name: "Goat Hill", gives: "Raw Goat", color: "#9c9f7c", icon: "\u{1F410}" },
+  { name: "Hop Field", gives: "Hops", ground: "hops", pictures: [21, 23, 20, 22] },
+  { name: "Chicken Run", gives: "Raw Chicken", ground: "chickens", pictures: [12, 17, 15, 14, 13, 16] },
+  { name: "Pig Wallow", gives: "Raw Pork", ground: "pigs", pictures: [4, 1, 2, 3, 0] },
+  { name: "Goat Hill", gives: "Raw Goat", ground: "goats", pictures: [6, 8, 10, 11, 9, 7] },
 ];
 const FIELD_SIZE = 4;    // the most hexes in each one
 
@@ -272,6 +289,7 @@ const LURED = { Happy: 0, Content: 20, Unhappy: 70 };
 // you are in. "areas" lists where each one can be found: 1 is the first area, 2 the second and so on.
 // "name" says what kind of place it is. "called" is what the player sees, where {ship} is a made-up
 // ship, {fate} is what became of it, and {name} is one of the place's own "names". They work in "text" too.
+// "kind" groups places that feel alike. The same kind, or the same place, is never offered twice or visited twice in a row.
 // "tag" is a word or two under its symbol in the corner of the card. "symbol" is the place of that symbol on the sheet
 // art/stops.png, which has 8 in each row: 0 to 7, then 8 to 15 and so on.
 // One outcome is picked at random when you arrive. A bigger "chance" makes it more likely;
@@ -297,10 +315,14 @@ const LURED = { Happy: 0, Content: 20, Unhappy: 70 };
 // chest holds, from the nearest to the furthest from the boat.
 //   "hidden" is what an extra chest holds, which only shows up if you have a Lamp aboard.
 //   With "ravine: true" a ravine splits the island, and the last chest is on the far side.
+//   "lush" is how thick the plants are. 1 is normal, and they are only for show.
 //   "altar: true" adds an altar with paving around it, where Relics can be left.
 //   "fields" is how many different FIELDS the island has, picked at random.
 //   "pickups" are items lying in the open. You can only find each one once in a voyage.
 //   "fog: true" hides rocks and ravines until the crew are next to them. "shifts: true" moves them after every trip.
+// A wreck has "dive" instead: "risk" is the chance of getting hurt per hex at the surface, as a percentage, which goes up with
+// depth. "loot" lists what the crates and barrels hold, from the shallowest to the deepest, and "empties" is how many more hold
+// nothing. "hidden" can only be seen with a Lamp, "strange" is in something that might bite, and "timbers" block the way.
 // "boost" means having every item in "needs" aboard switches outcomes to their "boosted" chances.
 // If there is a "uses" item, one of them is used up.
 // A trader has "trade" instead of outcomes: everything in "always", plus one pick from "oneOf".
@@ -317,18 +339,32 @@ const CONTAINERS = [
   { name: "bundle", shut: 4, open: 5 },
 ];
 const EMPTY_TEXT = ["Empty, and nailed shut from the inside.", "Nothing but seawater.", "Empty. Something has licked it clean.", "Empty, apart from a very small footprint."];
+
+// What lies around a sunken wreck, and its pictures on the same sheet.
+const WRECK_BOXES = [...CONTAINERS, { name: "weedy crate", shut: 6, open: 1 }, { name: "weedy barrel", shut: 7, open: 3 }, { name: "sack", shut: 8, open: 5 }];
+const SEA_CHEST = { name: "sea chest", shut: 11, open: 12 };
+const STRANGE_BOXES = [{ name: "crate with eyes", shut: 14, open: 1 }, { name: "barrel with too many arms", shut: 15, open: 3 }];
+
+// Diving. BREATH is how many hexes someone can swim, there and back. Below 17, some of the sea floor is out of reach.
+// Each dive or injury takes TIRING off it until the ship sails on, and each thing carried up after the first costs CARRYING.
+// Each row down adds DEPTH_RISK to the risk of a hex, so 0.25 is a quarter more. Rope makes hexes from ROPE_DEPTH down
+// safer, by ROPE_RISK. BITE is the extra chance, as a percentage, that something strange hurts whoever opens it.
+const BREATH = 17;
+const TIRING = 6;
+const CARRYING = 3;
+const DEPTH_RISK = 0.25;
+const ROPE_DEPTH = 5;
+const BITE = 20;
 const EVENTS = [
   // ----- Calm waters -----
-  { name: "Quiet Island", tag: "Island", symbol: 0, areas: [1], called: "{name}", text: "A quiet island. Palm trees, a still beach, and no footprints.",
+  { name: "Quiet Island", kind: "island", tag: "Island", symbol: 0, areas: [1], called: "{name}", text: "A quiet island. Palm trees, a still beach, and no footprints.",
     names: ["Parrot's Rest", "Little Biscuit", "Saint Agnes", "Turtleback", "Widow's Garden"],
     island: { risk: 2, rocks: 0.18, fields: 1, chests: [["Food"], ["Water"], ["Cannonballs"]] } },
-  { name: "Overgrown Island", tag: "Jungle", symbol: 1, areas: [1], called: "{name}", text: "An overgrown island. Something in the trees goes quiet as you land.",
+  { name: "Overgrown Island", kind: "island", tag: "Jungle", symbol: 1, areas: [1], called: "{name}", text: "An overgrown island. Something in the trees goes quiet as you land.",
     names: ["Bramble Cay", "Old Tangle", "Green Molly", "The Thicket", "Snakeroot"],
-    island: { risk: 4, rocks: 0.28, fields: 1, ravine: true, hidden: ["Chest"], chests: [["Rope"], ["Food", "Food"], ["Lamp"], ["Relic", "Water"]] } },
-  { name: "Stranded Shipwreck", tag: "Shipwreck", symbol: 2, areas: [1], called: "The wreck of the {ship}", text: "She {fate}. Her lamps are still lit.", outcomes: [
-    { chance: 60, text: "You strip the wreck of anything useful.", finds: ["Planks", "Pump", "Hook"] },
-    { chance: 40, text: "You scrape the rocks getting close, but salvage some timber.", finds: ["Planks"], damage: ["collision"] },
-  ] },
+    island: { risk: 4, rocks: 0.28, lush: 1.8, fields: 1, ravine: true, hidden: ["Chest"], chests: [["Rope"], ["Food", "Food"], ["Lamp"], ["Relic", "Water"]] } },
+  { name: "Stranded Shipwreck", tag: "Shipwreck", symbol: 2, areas: [1], called: "The wreck of the {ship}", text: "She {fate}. Her lamps are still lit.", 
+    dive: { risk: 1.2, timbers: 4, empties: 2, loot: ["Planks", "Food", "Pump", "Planks", "Hook"], hidden: "Chest", strange: "Chest" } },
   { name: "Narrow Reef", tag: "Reef", symbol: 3, areas: [1], called: "{name}", text: "A gap in the reef, with something glinting beyond it.",
     names: ["The Shark's Grin", "Needle Pass", "The Broken Comb", "Captain's Regret"], outcomes: [
     { chance: 60, text: "You slip through and find a stash on the far side.", finds: ["Spyglass", "Chest", "Water"] },
@@ -361,12 +397,12 @@ const EVENTS = [
     { chance: 40, boosted: 20, text: "You win, but not before they land a shot.", finds: ["Chest", "Cannonballs", "Planks"], damage: ["cannonball"] },
     { chance: 25, boosted: 5, text: "They rake your hull with cannon fire and ram you before you escape.", damage: ["cannonball", "cannonball", "collision"] },
   ] },
-  { name: "Trade Post", tag: "Trader", symbol: 10, areas: [1, 2], called: "{name}", text: "A trade post. Lanterns on a jetty, and someone waving you in.",
+  { name: "Trade Post", kind: "trader", tag: "Trader", symbol: 10, areas: [1, 2], called: "{name}", text: "A trade post. Lanterns on a jetty, and someone waving you in.",
     names: ["The Rusty Anchor", "Honest Tom's", "Barnacle Bess's", "The Last Lantern"],
     trade: { oneOf: ["Food", "Water"], always: ["Rope", "Cannonballs", "Lamp", "Pump"] } },
 
   // ----- The mist -----
-  { name: "Fogbound Island", tag: "Foggy island", symbol: 11, areas: [2], called: "{name}", text: "An island wrapped in fog. You can only see the ground around your feet.",
+  { name: "Fogbound Island", kind: "island", tag: "Foggy island", symbol: 11, areas: [2], called: "{name}", text: "An island wrapped in fog. You can only see the ground around your feet.",
     names: ["Lost Sunday", "Grey Hannah", "The Muffled Isle", "Nobody's Acre", "Whisper Cay"],
     island: { risk: 3, rocks: 0.22, fields: 2, fog: true, pickups: ["Stove"], chests: [["Water"], ["Food", "Planks"], ["Spyglass"]] } },
   { name: "Whirlpool", tag: "Whirlpool", symbol: 12, areas: [2], threat: true, called: "{name}", text: "A whirlpool, turning slowly. It has swallowed better ships than yours.",
@@ -392,7 +428,7 @@ const EVENTS = [
   ] },
 
   // ----- The mist and the deep mist -----
-  { name: "Nameless Temple", tag: "Temple", symbol: 17, areas: [2, 3], called: "{name}", text: "Black steps, worn by something that wasn't feet, climb to an altar older than the sea. The stones are warm.",
+  { name: "Nameless Temple", kind: "temple", tag: "Temple", symbol: 17, areas: [2, 3], called: "{name}", text: "Black steps, worn by something that wasn't feet, climb to an altar older than the sea. The stones are warm.",
     names: ["Yhl-Gothar", "The Listening Stones", "The Place Beneath", "Where It Dreams", "The Wrong Angle"],
     island: { risk: 3, rocks: 0.2, altar: true, fields: 1, chests: [["Food"], ["Water"], ["Chest"]] } },
 
@@ -403,10 +439,10 @@ const EVENTS = [
   { name: "The Voice Below", tag: "Voice", symbol: 19, areas: [3], threat: true, text: "Something under the ship is saying everyone's name, slowly, as if it is learning them.", outcomes: [
     { chance: 100, text: "It stops when it reaches the last of you. Nobody sleeps.", gloom: "everyone" },
   ] },
-  { name: "Shifting Island", tag: "Moving island", symbol: 20, areas: [3], called: "{name}", text: "An island half hidden in fog, that won't hold still. The rocks move whenever you do.",
+  { name: "Shifting Island", kind: "island", tag: "Moving island", symbol: 20, areas: [3], called: "{name}", text: "An island half hidden in fog, that won't hold still. The rocks move whenever you do.",
     names: ["The Unfinished Isle", "Yesterday", "The Island That Blinked", "Elsewhere", "Not Here"],
     island: { risk: 4, rocks: 0.25, fields: 2, shifts: true, fog: true, ravine: true, chests: [["Food"], ["Water", "Hook"], ["Relic", "Chest"]] } },
-  { name: "Ghost Ship", tag: "Ghost trader", symbol: 21, areas: [3], called: "The ghost of the {ship}", text: "She {fate}. Her crew would still like to trade.",
+  { name: "Ghost Ship", kind: "trader", tag: "Ghost trader", symbol: 21, areas: [3], called: "The ghost of the {ship}", text: "She {fate}. Her crew would still like to trade.",
     trade: { oneOf: ["Chest", "Spyglass"], always: ["Food", "Water", "Planks", "Lamp", "Cask"], curse: ["hurt", "hole"] } },
   { name: "Sirens", tag: "Sirens", symbol: 22, areas: [3], called: "{name}", text: "Singing, from the rocks. Only a happy crew can be trusted not to listen.", lure: true,
     names: ["The Choir", "Three Sisters", "The Sweet Rocks", "Lullaby Point"],
@@ -419,7 +455,7 @@ const EVENTS = [
     { chance: 60, text: "You drift through in silence, gathering what others dropped in their hurry.", finds: ["Water", "Chest", "Spyglass"] },
     { chance: 40, text: "It wakes.", damage: ["collision", "collision"] },
   ] },
-  { name: "Drowned Temple", tag: "Sunken temple", symbol: 24, areas: [3], called: "{name}", text: "Steps lead down into the sea. The altar at the bottom has a space on it, about the size of a Relic.",
+  { name: "Drowned Temple", kind: "temple", tag: "Sunken temple", symbol: 24, areas: [3], called: "{name}", text: "Steps lead down into the sea. The altar at the bottom has a space on it, about the size of a Relic.",
     names: ["The Sunken Bell", "The House of Salt", "The Ninth Stair"],
     boost: { needs: ["Relic"], uses: "Relic", text: "You put the Relic back where it belongs." }, outcomes: [
     { chance: 45, boosted: 95, text: "The doors open, and the sea gives back what it took.", finds: ["Food", "Water", "Planks", "Chest", "Spyglass"] },

@@ -96,11 +96,23 @@
   const RAY = ["....r....", "..rrrrr..", "rrrrrrrrr", "..rrrrr..", "....r....", "....r...."];
   const BOAT = ["...m...", "..sms..", ".ssms..", ".ssmss.", "...m...", "hhhhhhh", ".hhhhh."];
 
+  // The sandy sea floor under a wreck, from one side of the page to the other.
+  function seabed(floor, look) {
+    for (let x = 0; x < wide; x += 2) {
+      const top = floor + Math.round(2 * Math.sin(x / 19) + 1.5 * Math.sin(x / 7 + 1));
+      box(pen, x, top, 2, high - top, "#8f8a6a");
+      box(pen, x, top, 2, 1, "#d9cf9a");
+      box(pen, x, top + 1, 2, 2, "#b3aa7c");
+      if (chance(x) < 0.25) box(pen, x, top + 5 + Math.floor(chance(x + 7) * 30), 3, 1, "#756f55");
+    }
+  }
+
   function paint(time) {
     const area = +(document.body.dataset.area || 0), look = LOOKS[area];
     const size = Math.max(2, Math.round(innerWidth / 640));
+    const view = document.body.dataset.view;
     const edge = board.getBoundingClientRect();
-    const line = edge.top + edge.height * (document.body.dataset.view === "island" ? 0.02 : 0.262);
+    const line = edge.top + edge.height * (view === "island" ? 0.02 : view === "dive" ? 0.155 : 0.262);
     const key = [area, innerWidth, innerHeight, Math.round(line)].join();
     if (key !== painted) {
       painted = key;
@@ -110,6 +122,7 @@
       paintBackdrop(area);
     }
     pen.drawImage(backdrop, 0, 0);
+    if (view === "dive") seabed(Math.round((edge.top + edge.height * 0.93) / size), look);
     const drift = (speed, start, span) => ((start * span + time * speed) % span + span) % span;
 
     for (let i = 0; i < 5; i++) cloud(pen, drift(1.2 + i % 3 * 0.7, chance(i + 3), wide + 60) - 50, horizon * (0.08 + chance(i + 11) * 0.5), 2 + i % 2, look);
@@ -125,7 +138,7 @@
     }
     if (area < 2) {
       for (let i = 0; i < 9; i++) {
-        const left = i % 2, x = drift((left ? -1 : 1) * (4 + chance(i) * 6), chance(i + 21), wide + 30) - 15, y = horizon + (high - horizon) * (0.25 + chance(i + 31) * 0.6);
+        const left = i % 2, x = drift((left ? -1 : 1) * (4 + chance(i) * 6), chance(i + 21), wide + 30) - 15, y = horizon + ((view === "dive" ? Math.round((edge.top + edge.height * 0.9) / size) : high) - horizon) * (0.25 + chance(i + 31) * 0.6);
         const rows = FISH[Math.floor(time * 3 + i) % 2];
         stamp(pen, left ? rows.map(row => [...row].reverse().join("")) : rows, x, y + 2 * Math.sin(time + i), { f: area ? "#7fa39c" : ["#f2b25c", "#ef7f6b", "#f7e08a"][i % 3], e: "#16222b" }, 1 + i % 2);
       }
