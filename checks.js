@@ -1559,6 +1559,16 @@ function checkAdrift() {
     }
     return pieces.filter(p => p.col === null).map(p => p.item.name).sort().join() === "Lamp,Planks,Rope" || "something was missing";
   });
+  check("There is a place in the water for as many as can ever float there", () => {
+    const most = Math.max(...EVENTS.flatMap(event => (event.outcomes || []).filter(outcome => outcome.adrift).map(outcome =>
+      outcome.finds.length + (outcome.empties || 0) + Math.max(...event.areas.map(number => AREAS[number - 1].bonus)))));
+    sailWith();
+    visit(stopWith({ finds: [], adrift: 100, empties: most }));
+    const water = canvas.getBoundingClientRect(), places = boxes().map(box => box.getBoundingClientRect()).map(({ left, top }) => [(left - water.left) / water.width, (top - water.top) / water.height]);
+    if (!water.height || places.length !== most) return `${places.length} of ${most} are showing`;
+    const lost = places.filter(([across, down]) => across < 0.5 || across > 0.91 || down < 0.5 || down > 0.85).length;
+    return !lost && new Set(places.map(String)).size === most || `${lost} are out of the water`;
+  });
   check("You are warned once before leaving any unopened, and they don't follow you", () => {
     sailWith();
     visit(wreckage);
@@ -2022,6 +2032,23 @@ function checkIslands() {
       }
     } finally { drawProp = realProp; drawTree = realTree; }
     return true;
+  });
+  check("A field of animals has just one animal, and it goes when the field is crossed", () => {
+    const realProp = drawProp;
+    let drawn = [];
+    drawProp = number => { drawn.push(number); };
+    try {
+      for (const kind of FIELDS) {
+        landWith();
+        straightIsland();
+        const field = { kind, hexes: [[3, 4], [4, 4], [5, 4]], crossed: false }, seen = () => { drawn = []; draw(); return drawn.filter(number => kind.pictures.includes(number)).length; };
+        island.fields = [field];
+        if (seen() !== (kind.animals ? 1 : 3)) return `${kind.name} has ${seen()}`;
+        field.crossed = true;
+        if (seen()) return `${kind.name} should be empty`;
+      }
+    } finally { drawProp = realProp; }
+    return FIELDS.filter(kind => kind.animals).length === FIELDS.length - 1;
   });
   check("Clicking a hex picks that hex", () => {
     landWith();

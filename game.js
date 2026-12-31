@@ -17,6 +17,7 @@ const HEX = 36;                        // size of an island hex, from its middle
 const HEX_COLS = 15, HEX_ROWS = 9;     // the most hexes an island can cover
 const ISLAND_X = 205, ISLAND_Y = 81;   // middle of the island's first hex
 const PANEL = 14, PANEL_TOP = 44;      // the edge around the insides of an open box, and the room above for its name
+const LONG_MESSAGE = 220;                // a message with more letters than this is written smaller
 const PICTURE = 32;                    // size of each picture on the sheet of items
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
@@ -244,7 +245,8 @@ function unstow(piece) {
   const area = p => p.shape.length * p.shape[0].length;
   const placed = [];
   [...sameSide, piece].sort((a, b) => area(b) - area(a)).forEach(p => {
-    p.dock = freeSpot(p, placed, top, bottom) || [0, top];
+    // With no room left at all they overlap, but each one still shows.
+    p.dock = freeSpot(p, placed, top, bottom) || [Math.min(DOCK_COLS - p.shape[0].length, placed.length * 1.5 % DOCK_COLS), Math.max(top, bottom - p.shape.length)];
     placed.push(p);
   });
 }
@@ -1711,7 +1713,9 @@ function risk(event) {
 // ---------- DRAWING ----------
 
 function say(text) {
-  document.getElementById("message").textContent = text;
+  const box = document.getElementById("message");
+  box.textContent = text;
+  box.classList.toggle("long", text.length > LONG_MESSAGE);
 }
 
 // Show an item's description next to it, or hide it if there is no item.
@@ -2035,6 +2039,12 @@ function treeHides(x, y, points) {
   return points.some(([px, py]) => Math.abs(px - x) <= 68 && y - py >= 20 && y - py <= 120);
 }
 
+// The one hex of a field of animals that has an animal on it, out of the way of the chests and of where the crew land.
+function animalSpot(field) {
+  const taken = [island.start, ...island.chests.map(chest => chest.hex)].map(hexKey), free = field.hexes.filter(hex => !taken.includes(hexKey(hex)));
+  return pickAt(free.length ? free : field.hexes, field.hexes[0], 11);
+}
+
 // What grows, lives or lies on a hex. Only rocks get boulders, so that anything else is clearly somewhere to walk.
 function drawScenery({ hex, rock, ravine, bridged, unseen, paved }, chests, points) {
   const [x, y] = hexCentre(hex), key = hexKey(hex), roll = chanceAt(hex, 1);
@@ -2043,18 +2053,19 @@ function drawScenery({ hex, rock, ravine, bridged, unseen, paved }, chests, poin
   if (key === hexKey(island.start) || chests.has(key)) return;
   const field = fieldAt(hex);
   if (field) {
-    if (!field.crossed) drawProp(field.kind.pictures[(field.hexes.findIndex(one => hexKey(one) === key) + Math.floor(chanceAt(field.hexes[0], 3) * 9)) % field.kind.pictures.length], x, y - 2);
+    const spot = field.hexes.findIndex(one => hexKey(one) === key), first = Math.floor(chanceAt(field.hexes[0], 3) * 9);
+    if (!field.crossed && (!field.kind.animals || key === hexKey(animalSpot(field)))) drawProp(field.kind.pictures[(spot + first) % field.kind.pictures.length], x, y - 2);
     return;
   }
   const lush = island.event.island.lush || 1, sand = isShore(hex), side = chanceAt(hex, 4) < 0.5 ? -1 : 1;
-  if (hex[1] > 0 && roll < (sand ? 0.16 : 0.2) * lush && !treeHides(x + side * 8, y + 22, points)) {
+  if (hex[1] > 0 && roll < (sand ? 0.1 : 0.13) * lush && !treeHides(x + side * 8, y + 22, points)) {
     drawTree(pickAt(sand ? SCENERY.palms : SCENERY.trees, hex, 5), x + side * 8, y + 22);
   } else if (sand) {
-    if (chanceAt(hex, 6) < 0.3) drawProp(pickAt(SCENERY.beach, hex, 7), x + side * 9, y + 14 * (chanceAt(hex, 8) - 0.5), 1);
-  } else if (chanceAt(hex, 6) < 0.45 * lush) {
+    if (chanceAt(hex, 6) < 0.15) drawProp(pickAt(SCENERY.beach, hex, 7), x + side * 9, y + 14 * (chanceAt(hex, 8) - 0.5), 1);
+  } else if (chanceAt(hex, 6) < 0.25 * lush) {
     drawProp(pickAt(SCENERY.shrubs, hex, 7), x - side * 13, y - 8, 1);
     const second = chanceAt(hex, 9);
-    if (second < 0.6) drawProp(pickAt(second < 0.05 ? SCENERY.animals : second < 0.13 ? SCENERY.logs : SCENERY.shrubs, hex, 10), x + side * 13, y + 9, 1);
+    if (second < 0.3) drawProp(pickAt(second < 0.05 ? SCENERY.animals : second < 0.13 ? SCENERY.logs : SCENERY.shrubs, hex, 10), x + side * 13, y + 9, 1);
   }
 }
 

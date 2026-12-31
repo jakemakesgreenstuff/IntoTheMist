@@ -317,11 +317,12 @@ const SCENERY = {
 
 // Patches of ground on islands. Crossing one gives you the item it "gives", once each visit. "ground" is its
 // row above, and "pictures" are what stands on its hexes, from art/props.png.
+// With "animals: true" only one of its hexes has a picture, so there is one animal to each field.
 const FIELDS = [
   { name: "Hop Field", gives: "Hops", ground: "hops", pictures: [21, 23, 20, 22] },
-  { name: "Chicken Run", gives: "Raw Chicken", ground: "chickens", pictures: [12, 17, 15, 14, 13, 16] },
-  { name: "Pig Wallow", gives: "Raw Pork", ground: "pigs", pictures: [4, 1, 2, 3, 0] },
-  { name: "Goat Hill", gives: "Raw Goat", ground: "goats", pictures: [6, 8, 10, 11, 9, 7] },
+  { name: "Chicken Run", gives: "Raw Chicken", ground: "chickens", animals: true, pictures: [12, 17, 15, 14, 13, 16] },
+  { name: "Pig Wallow", gives: "Raw Pork", ground: "pigs", animals: true, pictures: [4, 1, 2, 3, 0] },
+  { name: "Goat Hill", gives: "Raw Goat", ground: "goats", animals: true, pictures: [6, 8, 10, 11, 9, 7] },
 ];
 const FIELD_SIZE = 4;    // the most hexes in each one
 

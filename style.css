@@ -27,7 +27,7 @@ header p { margin: 0; white-space: nowrap; }
 #supplies, #hull { display: flex; gap: calc(16 * var(--u)); font-size: calc(25 * var(--u)); }
 #supplies span, #hull span { display: flex; align-items: center; gap: calc(6 * var(--u)); }
 header .icon { width: calc(30 * var(--u)); height: calc(30 * var(--u)); image-rendering: pixelated; }
-header small { font-size: calc(20 * var(--u)); color: #b9c9c4; }
+header small { font-size: calc(18 * var(--u)); color: #b9c9c4; }
 header .low, header .low small { color: var(--coral); }
 /* A flooding ship needs the room, so the name of the game makes way for it. */
 .game:not([data-phase="crew"]) header:has(#hull span) h1 { display: none; }
@@ -101,12 +101,13 @@ details p { white-space: normal; margin: calc(10 * var(--u)) 0; }
   background: url("art/crates.png") calc(var(--across) * 100% / 3) calc(var(--down) * 100% / 3) / 400% 400%; animation: bob 1.7s steps(5) infinite alternate; }
 #adrift button::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: calc(5 * var(--u)); opacity: 0.8;
   background: repeating-linear-gradient(90deg, #d9f2e4 0 calc(15 * var(--u)), transparent calc(15 * var(--u)) calc(20 * var(--u))); animation: lap 2.4s steps(4) infinite alternate; }
-#adrift button:nth-child(1) { left: 54%; top: 55%; }
-#adrift button:nth-child(2) { left: 67%; top: 62%; }
-#adrift button:nth-child(3) { left: 82%; top: 56%; }
-#adrift button:nth-child(4) { left: 59%; top: 79%; }
-#adrift button:nth-child(5) { left: 76%; top: 80%; }
-#adrift button:nth-child(6) { left: 89%; top: 78%; }
+#adrift button:nth-child(1) { left: 55%; top: 55%; }
+#adrift button:nth-child(2) { left: 68%; top: 59%; }
+#adrift button:nth-child(3) { left: 83%; top: 55.5%; }
+#adrift button:nth-child(4) { left: 66.5%; top: 80%; }
+#adrift button:nth-child(5) { left: 79%; top: 79%; }
+#adrift button:nth-child(6) { left: 54%; top: 78.5%; }
+#adrift button:nth-child(7) { left: 89.9%; top: 79.5%; }
 #adrift button:nth-child(2n)::before { animation-duration: 2.1s; animation-delay: -0.9s; }
 #adrift button:nth-child(3n)::before { animation-duration: 1.4s; animation-delay: -0.4s; }
 #adrift button:hover:enabled, #adrift button:focus-visible { filter: brightness(1.25); outline: none; }
@@ -119,6 +120,7 @@ details p { white-space: normal; margin: calc(10 * var(--u)) 0; }
 #deck { display: flex; gap: calc(12 * var(--u)); height: calc(190 * var(--u)); margin-top: calc(10 * var(--u)); }
 #log { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: calc(10 * var(--u)) calc(14 * var(--u)); background: rgba(20, 33, 43, 0.93); border-color: var(--cream); }
 #message { flex: 1; min-height: 0; margin: 0 0 calc(8 * var(--u)); overflow-y: auto; font-size: calc(22 * var(--u)); line-height: 1.05; scrollbar-width: thin; scrollbar-color: var(--shade) transparent; }
+#message.long { font-size: calc(19 * var(--u)); line-height: 1; }
 #actions { display: flex; flex-wrap: wrap; gap: calc(8 * var(--u)); }
 #actions button { padding: calc(4 * var(--u)) calc(14 * var(--u)) calc(8 * var(--u)); font-size: calc(24 * var(--u)); line-height: 1; background: var(--gold); box-shadow: inset 0 calc(-5 * var(--u)) #c48a2b; }
 #actions button:hover:enabled { background: #ffd97f; }
@@ -142,7 +144,7 @@ details p { white-space: normal; margin: calc(10 * var(--u)) 0; }
 
 /* The crew's happiness, just under the boat. */
 #cheer { position: absolute; left: 1.4%; top: 79.2%; width: 49.6%; font-size: calc(19 * var(--u)); line-height: 1; }
-#cheer p { display: inline-block; margin: 0 0 calc(10 * var(--u)); padding: calc(2 * var(--u)) calc(8 * var(--u)); background: rgba(20, 33, 43, 0.85); }
+#cheer p { display: inline-block; white-space: nowrap; font-size: calc(18 * var(--u)); margin: 0 0 calc(10 * var(--u)); padding: calc(2 * var(--u)) calc(8 * var(--u)); background: rgba(20, 33, 43, 0.85); }
 #cheer strong { color: var(--gold); }
 #cheer small { color: #9fe08a; font-size: inherit; }
 #cheer small.low { color: #ff9c86; }
