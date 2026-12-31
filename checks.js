@@ -121,17 +121,23 @@ function pointOn(piece) {
 // Use up any Planks in the hold on the oldest damage.
 function mendHull() {
   const age = square => leakAge[square] || 0;
-  while (broken.length && aboard("Planks")) {
+  const timber = () => pieces.find(p => p.item.repairs && inHold(p) && !p.trader);
+  while (broken.length && timber()) {
     const oldest = [...broken].sort((a, b) => age(b) - age(a))[0];
-    const planks = pieces.find(p => p.item.name === "Planks" && p.col !== null);
+    const planks = timber();
     repair(planks, spread(oldest, broken, squaresIn(planks)));
   }
+}
+
+// The part of the happiness bar at a number.
+function crewLevelAt(number) {
+  return CHEER_LEVELS.filter(level => number >= level.from).pop();
 }
 
 // Make some stops where nothing happens and nobody goes hungry.
 function drift(count) {
   for (let i = 0; i < count; i++) {
-    SUPPLIES.forEach(name => { missed[name] = 0; });
+    SUPPLIES.forEach(name => { missed[name] = 0; }); cheer = CHEER.start;
     visit(quietStop);
   }
 }
@@ -154,7 +160,9 @@ function overlapping(list) {
 
 // Is everything in the hold inside the hull, off the broken squares and not overlapping?
 function holdIsLegal() {
-  const taken = pieces.filter(p => p.col !== null)
+  const inside = pieces.filter(p => p.box);
+  if (inside.some(p => !pieces.includes(p.box) || !fitsInside(p.box, p, p.col, p.row))) return false;
+  const taken = pieces.filter(onDeck)
     .flatMap(p => cells(p.shape).map(([c, r]) => [p.col + c, p.row + r]));
   return taken.every(([c, r]) => inHull(c, r) && !isBroken(c, r)) && !repeated(taken.map(String)).length;
 }
@@ -192,7 +200,7 @@ if (!loadErrors) {
 // ---------- THE CHECKS ----------
 
 function checkData() {
-  const itemNames = [...ITEMS.map(item => item.name), "Relic", "Food"];
+  const itemNames = [...ITEMS.map(item => item.name), "Relic", ...Object.keys(KINDS)];
   const unknown = (names, where) => names.filter(name => !itemNames.includes(name)).map(name => `${where} uses "${name}", which is not in ITEMS`);
   const total = (event, key) => event.outcomes.reduce((sum, o) => sum + o[key], 0);
   const withOutcomes = EVENTS.filter(event => event.outcomes && !event.lure);
@@ -216,19 +224,34 @@ function checkData() {
     noneOf(unknown(["Food", "Hammock", "Planks", "Hook", "Rope", "Spyglass", "Lamp", "Chest", "Stove", "Hops", "Cask", "Grog", "Pump", "Drowned Idol", "Hollow Compass", "Black Pearl", "Tide Tablet", "Whispering Bell"], "game.js")));
   check("The grown hold covers all of the old one, and adds a few squares", () => GROWN_HOLD.length === HOLD.length && GROWN_HOLD.every(row => row.length === HOLD[0].length) &&
     cells(HOLD).every(([c, r]) => GROWN_HOLD[r][c] === "#") && cells(GROWN_HOLD).length > cells(HOLD).length);
-  check("Every Relic is small, with a shape that no other item has", () => noneOf(RELICS.filter(({ shape }) =>
-    cells(shape).length > 4 || ITEMS.filter(item => item.shape.join() === shape.join()).length > 1).map(relic => relic.name)));
+  check("Every Relic has a shape that no other Relic has", () => noneOf(RELICS.filter(({ shape }) =>
+    cells(shape).length > 6 || RELICS.filter(relic => relic.shape.join() === shape.join()).length > 1).map(relic => relic.name)));
   check("Every item has a picture of its own", () => {
-    const looks = [RELIC_LOOK, ...ITEMS.filter(item => item.counts !== "Relic").flatMap(item => item.qualities || (item.cooked ? [item, { name: item.cooked, picture: item.cookedPicture }] : [item]))];
-    return noneOf(looks.filter(({ picture }) => !(picture >= 0 && picture < 64) || looks.filter(other => other.picture === picture).length > 1).map(({ name }) => name));
+    const looks = [RELIC_LOOK, ...ITEMS.flatMap(item => item.qualities || (item.cooked ? [item, { name: item.cooked, picture: item.cookedPicture }] : [item]))];
+    return noneOf(looks.filter(({ picture }) => !(picture >= 0 && picture < 80) || looks.filter(other => other.picture === picture).length > 1).map(({ name }) => name));
   });
-  check("Every item has art of its own in the hold, one piece of it for each square", () => {
-    const used = {}, all = ITEMS.flatMap(item => [...(item.qualities || [item]), ...(item.cooked ? [{ name: item.cooked, art: item.cookedArt }] : [])].map(({ name, art }) => ({ name, art, shape: item.shape })));
-    return noneOf(all.filter(({ name, art, shape }) => !art || cells(shape).some(([c, r]) => {
-      const spot = [art[0] + c, art[1] + r];
-      if (used[spot] || !(spot[0] >= 0 && spot[0] < 16 && spot[1] >= 0 && spot[1] < 18)) return true;
-      used[spot] = name;
-    })).map(({ name }) => name));
+  check("Every item's picture lies over its squares in the hold", () => {
+    const all = ITEMS.flatMap(item => [...(item.qualities || [item]), ...(item.cooked ? [{ name: item.cooked, at: item.cookedAt }] : [])].map(({ name, at }) => ({ name, at, shape: item.shape, wide: item.wide || 1 })));
+    return noneOf(all.filter(({ at, shape, wide }) => {
+      if (!at || at.length !== 4) return true;
+      const [left, top, width, height] = at, middle = [left + width / 2, top + height / 2];     // the empty edges mean it is always bigger than the shape
+      return width < shape[0].length || height < shape.length || width / wide / height > 1.7 || height * wide / width > 1.7
+        || Math.abs(middle[0] - shape[0].length / 2) > 0.5 || Math.abs(middle[1] - shape.length / 2) > 0.5;
+    }).map(({ name }) => name));
+  });
+  check("Used-up squares are cut out of an item's picture", () => {
+    // The browser won't let a page read back pictures from a file, so this watches what gets rubbed out instead.
+    const water = ITEMS.find(item => item.name === "Water"), pen = CanvasRenderingContext2D.prototype, realClear = pen.clearRect;
+    const cleared = [];
+    pen.clearRect = function (...box) { cleared.push(box.join()); return realClear.apply(this, box); };
+    try {
+      cutouts.clear();
+      const whole = pictureOf(water, water.shape, water.shape);
+      if (cleared.length) return "a whole one should not be cut";
+      const left = shrink(water.shape), less = pictureOf(water, water.shape, left), kept = cells(left).map(String);
+      if (whole === less || whole.width !== less.width) return "it still shows the whole picture";
+      return cells(water.shape).every(([c, r]) => cleared.includes([c, r, 1, 1].join()) !== kept.includes(String([c, r]))) || "the wrong squares were cut out";
+    } finally { pen.clearRect = realClear; }
   });
   check("Using an item up takes one square off it at a time, and never moves the rest", () => noneOf(ITEMS.filter(({ shape }) => {
     for (let left = cells(shape); left.length; left = left.slice(0, -1)) {
@@ -237,12 +260,10 @@ function checkData() {
     }
     return shape.length > 0;
   }).map(item => item.name)));
-  check("Every kind of Food has a shape that no other item has", () => noneOf(FOODS.filter(({ shape }) =>
-    ITEMS.filter(item => item.shape.join() === shape.join()).length > 1).map(food => food.name)));
   check("Grog is the same shape as Hops, because it takes their place in the hold", () =>
     ITEMS.find(item => item.name === "Grog").shape.join() === ITEMS.find(item => item.name === "Hops").shape.join());
-  check("Items with qualities have one for each area, all with names and colours", () => noneOf(ITEMS.filter(({ qualities }) =>
-    qualities && (qualities.length !== AREAS.length || qualities.some(q => !q.name || !q.color || q.text === undefined))).map(item => item.name)));
+  check("Items with qualities have no more than one for each area, all with names and colours", () => noneOf(ITEMS.filter(({ qualities }) =>
+    qualities && (qualities.length < 2 || qualities.length > AREAS.length || qualities.some(q => !q.name || !q.color || q.text === undefined))).map(item => item.name)));
   check("Starting cargo, supplies and favourites are all real items", () => noneOf([
     ...unknown(STARTING_CARGO, "STARTING_CARGO"), ...unknown(SUPPLIES, "SUPPLIES"), ...unknown(CHEST_LOOT, "CHEST_LOOT"), ...unknown(CACHE, "CACHE"), ...unknown(FIELDS.map(field => field.gives), "FIELDS"),
     ...CREW.flatMap(person => unknown([person.likes], person.name))]));
@@ -436,7 +457,7 @@ function checkDamage() {
     const waiting = phase === "stow" && stopsToSink() === 0;
     repair(pieces.find(p => p.item.name === "Planks"), broken);
     warned = true;
-    SUPPLIES.forEach(name => { missed[name] = 0; });
+    SUPPLIES.forEach(name => { missed[name] = 0; }); cheer = CHEER.start;
     setSail();
     return waiting && phase === "choose";
   });
@@ -485,9 +506,9 @@ function checkCrew() {
     draw();
     tiles()[1].click();
     const picked = island.selected === crew[1] && tiles()[1].getAttribute("aria-pressed") === "true";
-    crew[0].hurt = 2;
+    crew[0].hurt = 1;
     draw();
-    return atSea && tiles().length === crew.length && picked && tiles()[0].textContent.includes("Hurt (2 stops)");
+    return atSea && tiles().length === crew.length && picked && tiles()[0].textContent.includes("Hurt");
   });
   check("A cook saves Food about as often as promised, and half as often when hurt", () => {
     const savedPercent = hurt => {
@@ -519,51 +540,46 @@ function checkCrew() {
     const food = pieces.find(p => p.item.raw);
     addCargo("Stove");
     const stove = pieces.find(p => p.item.name === "Stove");
-    const [c, r] = cells(food.shape)[0];
-    const spot = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, y]) => [food.col + c + x, food.row + r + y]).find(([x, y]) => fits(stove, x, y));
+    const spot = cells(hold).find(([c, r]) => {
+      if (!fits(stove, c, r)) return false;
+      [stove.col, stove.row] = [c, r];
+      const beside = besideStove(food);
+      stove.col = stove.row = null;
+      return beside;
+    });
     if (!spot) return "there was no room beside the Food";
     [stove.col, stove.row] = spot;
     visit(quietStop);
-    if (!food.cooked || wellFed) return "it should be cooked after one stop, but not eaten yet";
+    if (!food.cooked || !cheerNews.every(([why]) => why !== "A cooked meal")) return "it should be cooked after one stop, but not eaten yet";
     if (!stove.locked) return "the Stove should be fixed in place";
     const left = squaresIn(food);
     if (supply("Food") !== left * COOKED_WORTH) return "it should count for more once cooked";
-    crew[0].hurt = 3;
+    const mood = cheer;
     visit(quietStop);
     if (squaresIn(food) !== left - Math.ceil(hungerAt(2) / COOKED_WORTH) || missed.Food) return "the crew should need less of it";
-    if (moodOf(crew[0]) !== "Content" || moodOf(crew[1]) !== "Happy") return "it should lift everyone by one step";
-    remove("Raw Pork");
-    carry("Food");
-    visit(quietStop);
-    return moodOf(crew[0]) === "Unhappy" && moodOf(crew[1]) === "Content" || "it should only last until the next stop";
+    return cheer === mood + CHEER.cooked + CHEER.atSea || "it should cheer everyone up";
   });
-  check("Raw food is eaten last, and makes everyone unhappy until the next stop", () => {
+  check("Raw food is eaten last, and upsets the crew", () => {
     sailWith();
-    crew.forEach(person => { person.likes = "Water"; });
     carry("Raw Pork", "Water");     // enough Water that nobody goes thirsty
     const pork = pieces.find(p => p.item.name === "Raw Pork"), size = squaresIn(pork);
     if (supply("Food") !== size + squaresIn(pieces.find(p => isNamed(p, "Food")))) return "it should count as Food";
     visit(quietStop);
-    if (squaresIn(pork) !== size || crew.some(person => moodOf(person) !== "Happy")) return "it was eaten before the other Food";
+    if (squaresIn(pork) !== size || cheer !== CHEER.start + CHEER.atSea) return "it was eaten before the other Food";
     remove("Food");
     visit(quietStop);
-    if (squaresIn(pork) !== size - hungerAt(2) || crew.some(person => moodOf(person) !== "Unhappy")) return "eating it should make everyone unhappy";
-    remove("Raw Pork");
-    carry("Food");
-    visit(quietStop);
-    return crew.every(person => moodOf(person) === "Happy") || "it should only last until the next stop";
+    return squaresIn(pork) === size - hungerAt(2) && cheer === CHEER.start + 2 * CHEER.atSea + CHEER.raw || "eating it should upset everyone";
   });
   check("Every raw food can be cooked, and then nobody minds eating it", () => {
     for (const item of ITEMS.filter(one => one.raw)) {
       sailWith();
       remove("Food");
-      crew.forEach(person => { person.likes = "Water"; });
       carry(item.name);
       const raw = pieces.find(p => p.item === item);
       raw.cooked = true;
       if (looksOf(raw).name !== item.cooked || !item.cooked) return `${item.name} has no cooked name`;
       visit(quietStop);
-      if (!wellFed || crew.some(person => moodOf(person) !== "Happy")) return `${item.cooked} was not a good meal`;
+      if (cheer !== CHEER.start + CHEER.atSea + CHEER.cooked) return `${item.cooked} was not a good meal`;
     }
     return true;
   });
@@ -598,18 +614,13 @@ function checkCrew() {
     sailWith("Cask", "Hops", "Raw Chicken", "Water");
     const chicken = pieces.find(p => p.item.raw), next = besideStove;
     brewGrog();
-    crew[0].hurt = 3;
-    crew[1].gloomyUntil = stops + 1;
+    crew.forEach(person => { person.hurt = 1; });
     besideStove = piece => piece === chicken;
     try { rest(); } finally { besideStove = next; }
-    if (crew[0].hurt !== 3 - REST.heals) return "it should help the hurt";
-    if (moodOf(crew[0]) !== "Content" || moodOf(crew[1]) !== "Happy") return "it should cheer everyone up";
+    if (crew.some(person => person.hurt)) return "it should heal the hurt";
+    if (cheer !== CHEER.start + CHEER.rest) return "it should cheer everyone up a little";
     if (!chicken.cooked || !aboard("Grog") || aboard("Hops")) return "the Stove and the Cask should finish";
-    pieces = pieces.filter(p => p !== chicken);     // a cooked meal would cheer them up too
-    visit(quietStop);
-    if (moodOf(crew[1]) !== "Happy") return "it should last until the end of the next stop";
-    visit(quietStop);
-    return moodOf(crew[1]) !== "Happy" || "it should wear off";
+    return true;
   });
   check("Dropping anchor doesn't stop leaks, or make up for stops without Food", () => {
     sailWith();
@@ -625,22 +636,16 @@ function checkCrew() {
   });
   check("Every kind of stop has a short tag and a symbol of its own", () => noneOf(EVENTS.filter(event =>
     !event.tag || event.tag.length > 14 || !(event.symbol >= 0) || [AREA_SYMBOL, REST_SYMBOL].includes(event.symbol) || EVENTS.some(other => other !== event && (other.symbol === event.symbol || other.tag === event.tag))).map(event => event.name)));
-  check("Grog cheers everyone up until the end of the next stop, which needs less Water", () => {
+  check("Grog cheers everyone up, and the next stop needs less Water", () => {
     sailWith("Grog", "Grog");
-    crew[0].hurt = 3;
-    queasy = true;
-    if (crew.some(person => moodOf(person) !== "Unhappy")) return "they should start unhappy";
     draw();
     press("drink");
-    const happy = () => crew.every(person => moodOf(person) === "Happy");
-    if (!happy() || pieces.filter(p => p.item.name === "Grog").length !== 1) return "they should share one lot, and be happy";
+    if (cheer !== CHEER.start + CHEER.grog || pieces.filter(p => p.item.name === "Grog").length !== 1) return "they should share one lot, and be happy";
     if (neededOf("Water") !== Math.max(0, hungerAt(1) - GROG_SAVING) || neededOf("Food") !== hungerAt(1)) return "the next stop should need less Water, and as much Food";
     if (!document.getElementById("drink").hidden) return "a second lot would be wasted";
     visit(quietStop);
-    if (!happy()) return "it wore off too soon";
     if (neededOf("Water") !== hungerAt(2) || document.getElementById("drink").hidden) return "the saving should only last for one stop";
-    visit(quietStop);
-    return !happy() || "it should wear off";
+    return true;
   });
   check("Food away from the Stove stays raw", () => {
     sailWith("Raw Pork");
@@ -666,14 +671,14 @@ function checkCrew() {
       [stove.col, stove.row] = spot;
       if (supply("Food") !== size) return `${name} should count as Food`;
       visit(quietStop);
-      if (food.cooked || wellFed || queasy || missed.Food || supply("Food") !== size - hungerAt(1)) return `${name} was not eaten like ordinary Food`;
+      if (food.cooked || cheer !== CHEER.start + CHEER.atSea || missed.Food || supply("Food") !== size - hungerAt(1)) return `${name} was not eaten like ordinary Food`;
     }
     return true;
   });
   check("Finding Food gives a real kind that isn't raw, and a different one while there are more", () => {
     sailWith();
     pieces = pieces.filter(isHammock);
-    const found = nameFoods(["Water", ...FOODS.map(() => "Food")]);
+    const found = nameKinds(["Water", ...FOODS.map(() => "Food")]);
     if (found[0] !== "Water" || new Set(found.slice(1)).size !== FOODS.length) return `found ${found.join(", ")}`;
     if (!found.slice(1).every(name => FOODS.some(food => food.name === name))) return "it was not in FOODS";
     remove("Water");
@@ -700,7 +705,7 @@ function checkCrew() {
     const nobody = lockpicker() === null && chestHint().includes("Nobody");
     crew[0].picksLocks = true;
     crew[0].hurt = 1;
-    const hurt = lockpicker() === null && chestHint().includes("healed");
+    const hurt = lockpicker() === null && chestHint().includes("rest");
     crew[0].hurt = 0;
     const before = offers;
     draw();
@@ -736,14 +741,91 @@ function checkCrew() {
     setSail();
     return phase === "choose";
   });
-  check("Mood depends on the favourite item and on being hurt", () => {
-    sailWith("Planks");
-    const [person] = crew;
-    const moods = [["Planks", 0], ["Planks", 1], ["nothing", 0], ["nothing", 1]].map(([likes, hurt]) => {
-      Object.assign(person, { likes, hurt });
-      return moodOf(person);
-    });
-    return moods.join() === "Happy,Content,Content,Unhappy" || moods.join();
+  check("Happiness moves slowly at every stop, with the favourite items aboard and with injuries", () => {
+    const change = (likes, hurt) => {
+      sailWith("Planks");
+      crew.forEach(person => { Object.assign(person, { likes, hurt }); });
+      visit(quietStop);
+      return cheer - CHEER.start;
+    };
+    const got = [change("nothing", 0), change("Planks", 0), change("nothing", 1), change("Planks", 1)];
+    const want = [0, CHEER.liked, CHEER.hurt, CHEER.liked + CHEER.hurt].map(each => CHEER.atSea + CREW_SIZE * each);
+    return got.join() === want.join() && got.every(n => Math.abs(n) <= 5) || got.join();
+  });
+  check("The happiness bar goes from worst to best, and each part follows on from the one before", () => {
+    const names = CHEER_LEVELS.map(level => level.name);
+    if (repeated(names).length || CHEER_LEVELS[0].from !== 0) return "it should start at 0, with a name for each part";
+    if (crewLevelAt(CHEER.start).name !== "Content") return "a voyage should start in the middle";
+    return CHEER_LEVELS.slice(1).every((level, i) => { const last = CHEER_LEVELS[i]; return level.from > last.from && level.from < 100 && level.reds <= last.reds && level.relics >= last.relics && level.injuries <= last.injuries && level.shrug >= last.shrug; }) || "a better part should never be worse";
+  });
+  check("The bar under the boat shows how happy the crew are, and what changed", () => {
+    sailWith();
+    visit(quietStop);
+    draw();
+    const box = document.getElementById("cheer"), marker = box.querySelector("i");
+    if (box.hidden || marker.style.left !== `${cheer}%` || !box.textContent.includes("Content")) return "it shows the wrong thing";
+    return box.querySelector("p").title.includes("Life at sea") && box.querySelectorAll(".now").length === 1 || "it should say why";
+  });
+  check("Going short of Food or Water hurts happiness, once for each", () => {
+    const after = (...gone) => {
+      sailWith();
+      pieces = pieces.filter(p => !gone.some(name => countsAs(p, name)));
+      cheer = CHEER.start;
+      stops = 1;
+      feedCrew();
+      return cheer - CHEER.start;
+    };
+    const changes = [after(), after("Food"), after("Water"), after("Food", "Water")];
+    return changes.join() === [0, CHEER.short, CHEER.short, 2 * CHEER.short].join() || changes.join();
+  });
+  check("A happy crew meet fewer red stops, and an unhappy one more", () => {
+    const count = level => {
+      let seen = 0;
+      sailWith();
+      for (let i = 0; i < 1200; i++) { threat = null; areaThreats = 0; stops = 5; cheer = level; nextLeg(); if (threat) seen++; }
+      return seen / 12;
+    };
+    const [sad, fine, glad] = [30, 50, 65].map(count);
+    return Math.abs(sad - THREAT_CHANCE * crewLevelAt(30).reds) < 6 && Math.abs(fine - THREAT_CHANCE) < 6 && Math.abs(glad - THREAT_CHANCE * crewLevelAt(65).reds) < 6 || [sad, fine, glad].join(", ");
+  });
+  check("A proud crew find more Relics, and a bitter one fewer", () => {
+    const count = (level, name) => { reset(); cheer = level; return Array.from({ length: 3000 }, () => luckOf([name])[0]).filter(found => found === "Relic").length / 3000; };
+    if (count(50, "Chest") !== 0 || count(50, "Relic") !== 1) return "nothing should change in the middle";
+    return Math.abs(count(80, "Chest") - crewLevelAt(80).relics) < 0.05 && Math.abs(count(15, "Relic") - 1 - crewLevelAt(15).relics) < 0.05 && count(15, "Chest") === 0;
+  });
+  check("At the ends of the bar, a devoted crew shrug off injuries and a mutinous one get hurt more", () => {
+    landWith();
+    straightIsland();
+    const usual = hexRisk([2, 4]);
+    cheer = 5;
+    if (Math.abs(hexRisk([2, 4]) - usual * crewLevelAt(5).injuries) > 0.001 || usual >= hexRisk([2, 4])) return "it should be riskier";
+    let safe = 0;
+    for (let i = 0; i < 1500; i++) { cheer = 100; crew[0].hurt = 0; harm(crew[0], "trips"); if (!crew[0].hurt) safe++; }
+    if (Math.abs(safe / 15 - crewLevelAt(100).shrug) >= 5) return `${safe} of 1500 were safe`;
+    let spared = 0;
+    for (let i = 0; i < 1500; i++) { cheer = 100; crew.forEach(person => { person.hurt = 0; }); sufferNuisance({ tires: true }, []); if (!crew.some(person => person.hurt)) spared++; }
+    return Math.abs(spared / 15 - crewLevelAt(100).shrug) < 5 || `${spared} of 1500 were spared by strange things`;
+  });
+  check("At the bottom of the bar the crew mutiny, and never before that", () => {
+    sailWith();
+    cheer = 1 - CHEER.atSea;
+    visit(quietStop);
+    if (cheer !== 1 || phase !== "choose") return "it ended too soon";
+    visit(quietStop);
+    return phase === "over" && cheer === 0 && thisRun.ending.startsWith("Mutiny") || "the voyage should end";
+  });
+  check("Losing someone hurts happiness more than an injury does, and it stays between 0 and 100", () => {
+    landWith();
+    straightIsland();
+    cheer = CHEER.start;
+    harm(crew[0], "trips");
+    if (cheer !== CHEER.start + CHEER.injury) return "an injury did the wrong thing";
+    harm(crew[0], "trips");
+    if (cheer !== CHEER.start + CHEER.injury + CHEER.death) return "a loss did the wrong thing";
+    cheerUp("test", 500);
+    if (cheer !== 100) return "it went over the top";
+    cheerUp("test", -500);
+    return cheer === 0;
   });
 }
 
@@ -816,7 +898,7 @@ function checkAbilities() {
   });
   check("A sinking ship can be saved once, by someone healthy and lucky", () => {
     const sinkWith = (roll, hurt) => {
-      SUPPLIES.forEach(name => { missed[name] = 0; });
+      SUPPLIES.forEach(name => { missed[name] = 0; }); cheer = CHEER.start;
       broken = [[5, 6]];
       leakAge = { "5,6": 90 };
       Object.assign(crew[0], { savesShip: 10, hurt });
@@ -967,10 +1049,11 @@ function checkAreas() {
         goTo(i);
         visit(stopWith({ finds: [item.name] }));
         const found = pieces.find(p => p.item === item);
-        if (looksOf(found).name !== item.qualities[i].name || !message().includes(item.qualities[i].name)) return `${item.name} was wrong in ${AREAS[i].name}`;
+        const best = Math.min(i, item.qualities.length - 1);     // the last one is found everywhere after that
+        if (looksOf(found).name !== item.qualities[best].name || !message().includes(item.qualities[best].name)) return `${item.name} was wrong in ${AREAS[i].name}`;
         if (levelOf(item.name) !== 0) return "it should do nothing until it is stowed";
         stow(found);
-        if (levelOf(item.name) !== i + 1 || !aboard(item.name)) return `${item.qualities[i].name} does not work`;
+        if (levelOf(item.name) !== best + 1 || !aboard(item.name)) return `${item.qualities[best].name} does not work`;
       }
     }
     return true;
@@ -1132,7 +1215,7 @@ function checkStrangeThings() {
       draw();
       if (!document.querySelectorAll("#choices button")[slot].className.includes("threat")) return "it should be red";
       for (let n = 0; n < 40; n++) {
-        SUPPLIES.forEach(name => { missed[name] = 0; });
+        SUPPLIES.forEach(name => { missed[name] = 0; }); cheer = CHEER.start;
         visit(quietStop);
         if (offers[slot] !== waiting || offers.filter(event => event.threat).length !== 1) return `${kind.name} went away, or another one joined it`;
         others.add(offers[1 - slot].name);
@@ -1173,7 +1256,7 @@ function checkStrangeThings() {
       }
       return { average: shown / 300, most };
     });
-    return counts.every(({ average, most }) => average > 0.8 && average < 2 && most <= THREAT_MAX) || counts.map(({ average }) => average.toFixed(1)).join(", ");
+    return counts.every(({ average, most }, i) => average > 0.8 && average < 2 && most <= THREAT_MAX || AREAS[i].threats && average > 1 && average < 2.5 && most <= AREAS[i].threats) || counts.map(({ average }) => average.toFixed(1)).join(", ");
   });
   check("Mild red stops cost exactly what their card says, and never end a voyage", () => {
     const mild = EVENTS.filter(event => nuisanceOf(event));
@@ -1190,12 +1273,8 @@ function checkStrangeThings() {
         const spent = before[name] - supply(name), want = (loses[name] || 0) + (SUPPLIES.includes(name) ? hungerAt(1) : 0);
         if (spent !== want) return `${event.name} used ${spent} ${name}, not ${want}`;
       }
-      const hurt = crew.filter(person => person.hurt).length, sad = crew.filter(person => !person.hurt && moodOf(person) !== "Happy").length;
-      if (broken.length || hurt !== (tires ? 1 : 0) || sad !== (gloom === "everyone" ? crew.length : gloom ? 1 : 0) || phase !== "choose") return `${event.name} did something else`;
-      visit(quietStop);
-      if (crew.filter(person => moodOf(person) !== "Happy").length !== hurt + sad) return `${event.name} should last through the next stop`;
-      visit(quietStop);
-      if (crew.some(person => moodOf(person) !== "Happy")) return `${event.name} lasted too long`;
+      const hurt = crew.filter(person => person.hurt).length, fell = cheer - CHEER.start - CHEER.atSea - CREW_SIZE * CHEER.liked;
+      if (broken.length || hurt !== (tires ? 1 : 0) || fell !== (gloom === "everyone" ? CHEER.gloomAll : gloom ? CHEER.gloom : 0) + (tires ? CHEER.injury : 0) || phase !== "choose") return `${event.name} did something else`;
       if (unpaid) {
         sailWith();
         visit(event);
@@ -1231,9 +1310,9 @@ function checkStrangeThings() {
     const sirens = { name: "Test sirens", text: "", lure: true, boost: { needs: ["Relic"], text: "" }, outcomes: [{ text: "" }, { text: "", damage: ["collision"] }] };
     sailWith("Rope");
     const content = risk(sirens);
-    crew.forEach(person => { person.likes = "Rope"; });
+    cheer = 65;
     const happy = risk(sirens);
-    crew.forEach(person => { person.likes = "nothing"; person.hurt = 2; });
+    cheer = 30;
     const unhappy = risk(sirens);
     carry("Relic");
     const all = mood => Math.round(100 * (1 - (1 - LURED[mood] / 100) ** crew.length));
@@ -1260,7 +1339,7 @@ function checkRelics() {
         const found = pieces.find(p => p.col === null);
         names.push(found.item.name);
         pieces = pieces.filter(p => p !== found);
-        SUPPLIES.forEach(name => { missed[name] = 0; });
+        SUPPLIES.forEach(name => { missed[name] = 0; }); cheer = CHEER.start;
       });
       if ([...names].sort().join() !== RELICS.map(relic => relic.name).sort().join()) return `found ${names.join()}`;
       visit(stopWith({ finds: ["Relic", "Rope"] }));
@@ -1341,12 +1420,11 @@ function checkRelics() {
     leave("Hollow Compass");
     return noneOf(EVENTS.filter(event => !event.trade && !nuisanceOf(event)).filter(event => { offers = [event, event]; draw(); return !/\d+%/.test(cardNotes()[0]) || cardNotes()[0].includes("Might"); }).map(event => event.name));
   });
-  check("The Black Pearl stops anyone being unhappy or lured", () => {
+  check("The Black Pearl keeps the crew out of the red, and stops anyone being lured", () => {
     sailWith();
     leave("Black Pearl");
-    crew[0].hurt = 2;
-    queasy = true;
-    return crew.every(person => moodOf(person) === "Content") && risk(EVENTS.find(event => event.lure)) === 0;
+    cheerUp("test", -500);
+    return crewLevel().name === "Content" && risk(EVENTS.find(event => event.lure)) === 0;
   });
   check("The Tide Tablet grows the hold, which still floods, breaks and carries cargo as it should", () => {
     do { sailWith("Relic"); } while (!pieces.some(p => p.item.name === "Tide Tablet"));
@@ -1358,6 +1436,7 @@ function checkRelics() {
     const extra = cells(hold).filter(([c, r]) => HOLD[r][c] !== "#");
     addCargo("Stove");
     const stove = pieces[pieces.length - 1];
+    stove.shape = ["#"];     // small enough for a single new square
     if (!extra.every(([c, r]) => fits(stove, c, r))) return "nothing fits in the new squares";
     for (let i = 0; i < 40; i++) { damageHull(["collision", "cannonball"]); if (!holdIsLegal()) return "the hold went wrong"; broken = []; }
     broken = [extra[0]];
@@ -1380,7 +1459,7 @@ function checkSailing() {
     for (let i = 0; i < 600; i++) {
       const last = EVENTS[i % EVENTS.length];
       area = pickRandom(last.areas) - 1;
-      SUPPLIES.forEach(name => { missed[name] = 0; });
+      SUPPLIES.forEach(name => { missed[name] = 0; }); cheer = CHEER.start;
       visited = [kindOf(last)];
       nextLeg();
       if (offers.length !== 2 || kindOf(offers[0]) === kindOf(offers[1])) return `offered ${offers.map(event => event.name).join(" and ")}`;
@@ -1617,7 +1696,7 @@ function checkDives() {
     const person = crew[0], many = crew.length;
     const drown = () => { dive.selected = person; dive.plan = [dive.finds[0]]; withRoll(0, sendDiver); };
     drown();
-    if (person.hurt !== HURT_STOPS || dive.loot.length || dive.finds[0].opened) return "they should be hurt, with nothing to show for it";
+    if (!person.hurt || dive.loot.length || dive.finds[0].opened) return "they should be hurt, with nothing to show for it";
     drown();
     if (crew.includes(person) || crew.length !== many - 1 || phase !== "dive") return "they should be lost";
     crew = [crew[0]];
@@ -1648,6 +1727,222 @@ function checkDives() {
     dive.finds[0].item = null;
     draw();
     return document.getElementById("send").textContent === full;
+  });
+}
+
+// Drag an item to a point on the board, holding it by its first square.
+function dragToPoint(piece, x, y) {
+  const from = pointOn(piece);
+  pointer("pointerdown", ...from);
+  pointer("pointermove", x, y);
+  pointer("pointerup", x, y);
+}
+
+function click(piece) {
+  pointer("pointerdown", ...pointOn(piece));
+  pointer("pointerup", ...pointOn(piece));
+}
+
+const named = name => pieces.find(p => p.item.name === name);
+
+function checkBoxes() {
+  section = "Boxes, weapons and Nails";
+  const boxes = ITEMS.filter(item => item.holds);
+  check("Every box holds real things that fit in it, and more than it takes up", () => noneOf(boxes.filter(({ shape, holds, grid }) =>
+    !holds.length || grid[0] * grid[1] <= cells(shape).length || holds.flatMap(name => KINDS[name] || ITEMS.filter(item => item.name === name)).some(item => item.shape[0].length > grid[0] || item.shape.length > grid[1])
+    || holds.some(name => !KINDS[name] && !ITEMS.some(item => item.name === name)) || grid[0] * CELL > BOARD_W - DOCK_X).map(item => item.name)));
+  check("Boxes are only ever sold by traders", () => {
+    const shops = EVENTS.filter(event => event.trade && [...event.trade.oneOf, ...event.trade.always].includes("Storage box"));
+    const others = JSON.stringify([CHEST_LOOT, BONUS_LOOT, CACHE, STARTING_CARGO, EVENTS.map(event => [event.outcomes, event.island, event.dive])]);
+    return shops.length > 0 && noneOf(["Storage box", ...boxes.map(item => item.name)].filter(name => others.includes(`"${name}"`)));
+  });
+  check("Clicking a box opens it over the choices, and clicking it again or anywhere else closes it", () => {
+    sailWith("Ammo Box");
+    const box = named("Ammo Box"), choices = document.getElementById("choices");
+    click(box);
+    if (openBox !== box || !choices.hidden) return "it did not open";
+    click(box);
+    if (openBox || choices.hidden) return "it did not close";
+    click(box);
+    pointer("pointerdown", 1190, 5);
+    pointer("pointerup", 1190, 5);
+    return !openBox || "clicking somewhere else should close it";
+  });
+  check("Things can be dropped on a shut box, moved around inside it, and taken out again", () => {
+    sailWith("Ammo Box", "Cannonballs");
+    const box = named("Ammo Box"), shot = named("Cannonballs"), was = [shot.col, shot.row];
+    dragToPoint(shot, ...pointOn(box));
+    if (shot.box !== box || pieceAt(...was) || !aboard("Cannonballs") || !holdIsLegal()) return "it did not go in";
+    click(box);
+    const [x, y] = pointOn(shot);
+    dragToPoint(shot, x + CELL, y + CELL);
+    if (shot.box !== box || shot.col !== 1 || shot.row !== 1) return "it did not move";
+    dragTo(shot, ...was);
+    return !shot.box && shot.col === was[0] && shot.row === was[1] && holdIsLegal() || "it did not come out";
+  });
+  check("A box only takes its own kind of thing, and only while there is room", () => {
+    for (const item of boxes) for (const other of ITEMS) {
+      sailWith();
+      addCargo(item.name);
+      const box = pieces[pieces.length - 1];
+      if (other.counts === "Relic") relicsFound = relicsFound.filter(name => name !== other.name);
+      addCargo(other.name);
+      const piece = pieces[pieces.length - 1], should = item.holds.some(name => countsAs(piece, name));
+      if (Boolean(roomInside(box, piece)) !== should) return `${item.name} ${should ? "refused" : "took"} ${other.name}`;
+    }
+    sailWith("Food Sack");
+    const sack = named("Food Sack");
+    let packed = 0;
+    for (; packed < 20; packed++) {
+      addCargo("Hardtack");
+      const piece = pieces[pieces.length - 1], spot = roomInside(sack, piece);
+      if (!spot) break;
+      putInside(sack, piece, spot);
+    }
+    return packed === 2 && holdIsLegal() || `it held ${packed} lots of Hardtack`;
+  });
+  check("What is in a box can be used, but doesn't take up the hold or cook", () => {
+    sailWith("Food Sack", "Stove");
+    const sack = named("Food Sack"), food = supply("Food");
+    addCargo("Raw Goat");
+    const goat = named("Raw Goat");
+    putInside(sack, goat, [0, 0]);
+    if (supply("Food") !== food + cells(goat.shape).length || !inHold(goat) || onDeck(goat)) return "it should count as aboard";
+    if (cells(HOLD).some(([c, r]) => pieceAt(c, r) === goat) || besideStove(goat)) return "it should not be on the deck";
+    while (supply("Food")) consume("Food");
+    return !pieces.includes(goat) || "it could not be eaten";
+  });
+  check("Losing a box loses what is in it, and knocking it loose doesn't", () => {
+    const pack = () => {
+      sailWith("Wood Crate");
+      addCargo("Nails");
+      putInside(named("Wood Crate"), named("Nails"), [0, 0]);
+    };
+    pack();
+    phase = "stow";
+    unstow(named("Wood Crate"));
+    if (!named("Nails").box || inHold(named("Nails"))) return "it should stay in the box, but not count as aboard";
+    setSail();
+    if (named("Nails") || named("Wood Crate")) return "both should be left behind";
+    pack();
+    pieces = pieces.filter(p => isHammock(p) || p.box || p.item.holds);
+    if (!grabItem().includes("everything in it")) return "it should say so";
+    return !named("Nails") && !named("Wood Crate") || "both should be taken";
+  });
+  check("Boxes can't be opened or filled until the trader is paid", () => {
+    sailWith("Cannonballs");
+    visit({ name: "Test trader", text: "", trade: { oneOf: ["Ammo Box"], always: ["Cutlass"] } });
+    const box = named("Ammo Box"), mine = named("Cannonballs");
+    click(box);
+    if (openBox) return "it opened";
+    dragToPoint(mine, ...pointOn(box));
+    return !mine.box && !takes(box, named("Cutlass")) || "something went in";
+  });
+  check("Planks and Nails both mend the hull, straight from a crate", () => {
+    sailWith("Wood Crate");
+    const crate = named("Wood Crate");
+    addCargo("Nails");
+    const nails = named("Nails"), holes = cells(hold).filter(([c, r]) => !pieceAt(c, r)).slice(0, 2);
+    putInside(crate, nails, [0, 0]);
+    broken = [holes[0]];
+    click(crate);
+    dragTo(nails, ...holes[0]);
+    return !broken.length && cells(nails.shape).length === 1 && nails.box === crate || "the Nails did nothing";
+  });
+  check("Each weapon makes islands and dives safer, but a second of the same kind doesn't", () => {
+    const weapons = KINDS.Weapon;
+    const risks = (...names) => {
+      sailWith(...names);
+      plainWreck();
+      const below = depthRisk([6, 4]);
+      sailWith(...names);
+      visit({ name: "Test island", text: "", island: { risk: 2, rocks: 0, chests: [["Rope"]] } });
+      straightIsland();
+      return [hexRisk([2, 4]), below];
+    };
+    const plain = risks();
+    const near = (a, b) => Math.abs(a - b) < 0.001;
+    const wrong = weapons.filter(({ name, ashore, below }) => {
+      const one = risks(name), two = risks(name, name);
+      return !(ashore < 1 && below < 1) || !near(one[0], plain[0] * ashore) || !near(one[1], plain[1] * below) || !near(two[0], one[0]) || !near(two[1], one[1]);
+    });
+    if (wrong.length) return wrong.map(item => item.name).join(", ");
+    const all = risks(...weapons.map(item => item.name));
+    return near(all[0], weapons.reduce((risk, item) => risk * item.ashore, plain[0])) || "different ones should add up";
+  });
+}
+
+function checkStorm() {
+  section = "The storm";
+  const storm = AREAS.findIndex(one => one.name === "The storm");
+  const wreck = EVENTS.find(event => event.dive && event.dive.sharks);
+  const enter = (...names) => { sailWith(...names); area = storm; };
+  check("There is nobody to trade with, and hardly any land", () => {
+    enter();
+    const seen = {};
+    for (let i = 0; i < 1500; i++) {
+      threat = null;
+      nextLeg();
+      offers.forEach(event => { const kind = event.trade ? "trade" : event.island ? "island" : "other"; seen[kind] = (seen[kind] || 0) + 1; });
+    }
+    return !seen.trade && seen.island > 100 && seen.island < 700 || JSON.stringify(seen);
+  });
+  check("There is an altar in the storm, for the Relics found on the way", () => {
+    enter("Lamp", "Spyglass", "Relic");
+    const temple = EVENTS.find(event => event.name === "Nameless Temple");
+    if (!temple.areas.includes(storm + 1)) return "the temple is not in the storm";
+    visit(temple);
+    return phase === "island" && Boolean(island.altar) || "there is no altar";
+  });
+  check("There is Food and Water to be found in the storm without going ashore", () => {
+    const places = EVENTS.filter(event => event.areas.includes(storm + 1) && !event.island && !event.threat);
+    return places.length >= 3 && places.every(event => ["Food", "Water"].every(name => JSON.stringify([event.outcomes, event.dive]).includes(`"${name}"`)));
+  });
+  check("Sharks keep off the finds and out of each other's way, and move after every dive", () => {
+    let moved = 0;
+    for (let i = 0; i < 60; i++) {
+      enter();
+      visit(wreck);
+      for (let n = 0; n < 4; n++) {
+        const now = sharks(), where = now.map(spot => hexKey(spot.hex));
+        if (now.length !== wreck.dive.sharks) return `there were ${now.length} sharks`;
+        if (now.some(({ hex, rock }) => rock || hex[1] < 3 || dive.finds.some(find => hexKey(find.hex) === hexKey(hex)))) return "one is somewhere it should not be";
+        const find = findsSeen().find(one => diveRoute([one]));
+        if (!find) break;
+        crew.forEach(person => { person.hurt = 0; });
+        dive.dives.clear();
+        dive.selected = crew[0];
+        if (diveRoute([find]).some(hex => dive.water.get(hexKey(hex)).shark)) return "someone swam through one";
+        dive.plan = [find];
+        withRoll(0.999, sendDiver);
+        moved += sharks().filter(spot => !where.includes(hexKey(spot.hex))).length;
+      }
+    }
+    return moved > 400 || `they only moved ${moved} times`;
+  });
+  check("It is riskier beside a shark, less so with a Harpoon, and never blocks a find for good", () => {
+    enter();
+    plainWreck();
+    const calm = depthRisk([6, 4]), find = dive.finds[0];
+    dive.water.get("7,4").shark = true;
+    if (Math.abs(depthRisk([6, 4]) - calm * SHARK_RISK) > 0.001) return "the risk is wrong";
+    carry("Harpoon");
+    const harpoon = ITEMS.find(item => item.name === "Harpoon");
+    if (Math.abs(depthRisk([6, 4]) - calm * SHARK_RISK * HARPOON_HELPS * harpoon.below) > 0.001) return "the Harpoon did nothing";
+    neighbours(find.hex).forEach(hex => { dive.water.get(hexKey(hex)).shark = true; });
+    chooseFind(find);
+    return !dive.plan.length && message().includes("shark is in the way") || "it should say a shark is in the way";
+  });
+  check("The lone survivor joins, leaves something behind, or was bait", () => {
+    const raft = EVENTS.find(event => event.name === "Lone Survivor"), seen = new Set();
+    for (const roll of [0, 0.6, 0.95]) {
+      enter("Rope", "Planks");
+      visit({ ...raft, roll });
+      if (newcomer || crew.length > CREW_SIZE) seen.add("joins");
+      else if (broken.length === 1 && message().includes("It takes your")) seen.add("trap");
+      else if (!broken.length && pieces.some(p => !inHold(p))) seen.add("supplies");
+    }
+    return seen.size === 3 || [...seen].join(", ");
   });
 }
 
@@ -1794,6 +2089,7 @@ function checkIslands() {
     for (let i = 0; i < tries; i++) {
       const [person] = crew;
       person.hurt = 0;
+      cheer = CHEER.start;
       island.places.set(person, island.start);
       island.selected = person;
       island.route = routeTo([12, 4]);
@@ -1803,19 +2099,18 @@ function checkIslands() {
     const expected = 100 * (1 - 0.98 ** 12), actual = 100 * hurt / tries;
     return Math.abs(expected - actual) < 3 || `expected about ${expected.toFixed(1)}%, got ${actual.toFixed(1)}%`;
   });
-  check("Healthy crew get hurt, and recover in time", () => {
+  check("Healthy crew get hurt, and stay hurt until they rest", () => {
     landWith();
     straightIsland();
     const [person] = crew;
     send(person, [12, 4], 0);
-    if (!crew.includes(person) || person.hurt !== HURT_STOPS || island.chests[0].open) return false;
+    if (!crew.includes(person) || !person.hurt || island.chests[0].open) return false;
     leaveIsland();
-    for (let i = 0; i < HURT_STOPS; i++) {
-      if (!person.hurt) return `recovered after ${i} stops`;
-      SUPPLIES.filter(name => !supply(name)).forEach(name => carry(name));
-      visit(quietStop);
-    }
-    return person.hurt === 0;
+    pieces = pieces.filter(isHammock);
+    drift(6);
+    if (!person.hurt) return "they healed without a rest";
+    rest();
+    return person.hurt === 0 || "a rest should heal them";
   });
   check("Crew who are already hurt can die, and losing everyone ends the run", () => {
     landWith();
@@ -1862,6 +2157,7 @@ function playVoyage(careful) {
       for (let i = 0; i < 3 && phase === "stow"; i++) setSail();   // sail on after any warnings
     }
     if (careful && phase === "choose") mendHull();
+    if (careful && phase === "choose" && crew.some(person => person.hurt)) rest();
     if (!["choose", "over"].includes(phase)) return `stuck at stop ${stops}: ${message()}`;
     if (!holdIsLegal()) return `the hold went wrong at stop ${stops}`;
   }
@@ -1896,7 +2192,7 @@ function buySupplies() {
   const wanted = pieces.find(p => p.trader && isSupply(p));
   const spare = pieces.filter(p => !p.trader && !isFixed(p) && !isSupply(p));
   if (wanted) {
-    const before = pieces.filter(p => !p.trader).map(p => ({ p, col: p.col, row: p.row, locked: p.locked }));
+    const before = pieces.filter(p => !p.trader).map(p => ({ p, col: p.col, row: p.row, box: p.box, locked: p.locked }));
     while (spare.length && deal().paid < squaresIn(wanted)) unstow(spare.pop());
     stow(wanted);
     if (wanted.col === null || deal().paid < deal().cost) {
@@ -1933,7 +2229,7 @@ function runChecks() {
   canvas.setPointerCapture = () => {};   // the real one only works for a real mouse
   checkData();
   if (results.some(result => result.problem)) return "The game's rules weren't checked, because the lists need fixing first.";
-  [checkHold, checkDamage, checkCrew, checkAbilities, checkRecruits, checkScore, checkAreas, checkStrangeThings, checkRelics, checkSailing, checkAdrift, checkTrading, checkIslands, checkDives, checkVoyages].forEach(run => run());
+  [checkHold, checkDamage, checkCrew, checkAbilities, checkRecruits, checkScore, checkAreas, checkStrangeThings, checkRelics, checkSailing, checkAdrift, checkTrading, checkIslands, checkDives, checkBoxes, checkStorm, checkVoyages].forEach(run => run());
   reset();
   return "";
 }
