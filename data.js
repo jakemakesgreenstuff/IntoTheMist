@@ -31,8 +31,13 @@ const PUMP_SLOWS = 1;
 // "ashore" and "below" are what a weapon multiplies the risk by on islands and on dives, so 0.75 is a quarter less risk.
 // Different weapons add up, but two of the same kind don't.
 // "holds" makes an item a box that can be opened: it lists what fits inside, and "grid" is the space in there, across and down.
-// If the box is lost, so is everything in it. Only traders sell them.
+// "Anything" means just that, apart from Hammocks and other boxes. If the box is lost, so is everything in it.
+// Traders sell the ones that count as a "Storage box", and nobody else has them.
 // "picture" is its place on the sheet art/items.png, which has 8 pictures in each row: 0 to 7, then 8 to 15 and so on.
+// "notWith" is an ability from CREW: the item never turns up while someone aboard has it.
+// "areas" limits an item to the islands of those AREAS, counting from 1. Without it, the item can turn up in any of them.
+// "ashorePicture" is what it looks like lying on an island, if that is different: a place on the sheet art/crates.png.
+// "crate: true" means that "picture" is a place on that sheet too.
 // "wide: 2" is for a long picture that takes up two places beside each other.
 // "at" is where that picture sits on the item's squares in the hold: [left, top, width, height], counted in squares from the
 // top left one. The pictures have empty edges, so it reaches a bit outside the shape, and a little overlap is fine.
@@ -54,9 +59,11 @@ const ITEMS = [
   { name: "Rope",        color: "#c2a878", picture: 47, at: [-0.15, -0.33, 3.43, 3.56], shape: ["###", "###", ".##"],
     text: "Strong and well-tied. Lowers the risk of injury on far-off ground ashore, and deep under water." },
   { name: "Cannon",      color: "#7b858a", picture: 3, at: [-0.13, -0.95, 4.27, 4.15], shape: ["####", "###.", "###."], fixed: true,
-    text: "Heavy iron for heavy trouble. Improves your odds in a Ship Battle. Needs cannonballs to fire." },
+    text: "Heavy iron for heavy trouble. Without one, you will lose almost any battle with another ship. Loaded with cannonballs, you will probably win." },
   { name: "Chest",       color: "#b8653c", picture: 4, at: [-0.21, -0.49, 3.43, 2.8], shape: ["###", "###"],
     text: "Locked tight. Someone with a talent for locks could open it and see what's inside." },
+  { name: "Lockpick",    color: "#8c9aa5", picture: 74, at: [-0.29, -0.29, 1.57, 1.57], shape: ["#"], notWith: "picksLocks",
+    text: "Opens one Chest when nobody aboard can pick locks, then snaps." },
   { name: "Hook",        color: "#64a08a", shape: ["##", "##", "##"],
     text: "Lets your crew haul themselves over rocky ground, and it's never used up.",
     qualities: [
@@ -83,6 +90,12 @@ const ITEMS = [
     text: "Cook it beside a Stove. Eaten raw, it upsets the whole crew." },
   { name: "Raw Goat",    color: "#d08d84", picture: 63, at: [-0.32, -0.47, 2.65, 2.85], shape: ["##", "##"], counts: "Food", raw: true, cooked: "Goat Curry", cookedPicture: 26, cookedAt: [-0.22, -0.62, 2.44, 2.85],
     text: "Cook it beside a Stove. Eaten raw, it upsets the whole crew." },
+  { name: "Raw Chicken Leg", color: "#efaf9f", picture: 61, at: [-0.23, -0.31, 2.46, 2.46], shape: [".#", "#."], counts: "Food", raw: true, cooked: "Roast Chicken Leg", cookedPicture: 80, cookedAt: [-0.23, -0.31, 2.46, 2.46],
+    text: "Cook it beside a Stove. Eaten raw, it upsets the whole crew." },
+  { name: "Raw Pork Leg", color: "#e88f95", picture: 18, at: [-0.25, -0.5, 2.75, 2.75], shape: ["##", "#."], counts: "Food", raw: true, cooked: "Roast Pork Leg", cookedPicture: 81, cookedAt: [-0.25, -0.5, 2.75, 2.75],
+    text: "Cook it beside a Stove. Eaten raw, it upsets the whole crew." },
+  { name: "Raw Goat Leg", color: "#c2484a", picture: 19, at: [-0.23, -0.27, 2.46, 2.46], shape: ["##", "#."], counts: "Food", raw: true, cooked: "Roast Goat Leg", cookedPicture: 82, cookedAt: [-0.23, -0.27, 2.46, 2.46],
+    text: "Cook it beside a Stove. Eaten raw, it upsets the whole crew." },
   { name: "Hops",        color: "#a4c24a", picture: 20, at: [-0.26, -0.24, 2.52, 2.34], shape: ["##", "##"],
     text: "Fresh and bitter. With a Cask and some Water aboard, they can be brewed into Grog. It takes until the next stop, or a rest at anchor." },
   { name: "Cask",        color: "#8f6b45", picture: 21, at: [-0.1, -0.42, 3.2, 2.75], shape: ["###", "###"],
@@ -93,23 +106,27 @@ const ITEMS = [
     text: "Cooks any raw Food touching it, which takes one stop or a rest at anchor. Cooked food goes twice as far, and cheers up the crew." },
   { name: "Nails",       color: "#8a959c", picture: 68, at: [-0.31, -0.85, 2.61, 2.61], shape: ["##"], repairs: true,
     text: "Small, sharp and useful. Each square patches one damaged hull square, just like Planks." },
+  { name: "Loose Planks", color: "#8d5f3a", picture: 1, ashorePicture: 13, at: [-0.23, -0.23, 2.46, 2.46], shape: ["##", "##"], repairs: true,
+    text: "Pulled from a broken heap on the beach, and fine for patching. Each square mends one damaged hull square. Too short to bridge a ravine." },
   { name: "Cutlass",     color: "#b9c6cc", picture: 64, at: [-0.15, -1.72, 4.31, 4.31], shape: ["####"], counts: "Weapon", ashore: 0.75, below: 0.9,
     text: "A quarter less risk for the crew ashore, and a little less on dives." },
   { name: "Flintlock",   color: "#a0714c", picture: 65, at: [-0.29, -0.44, 2.58, 2.58], shape: ["##", "#."], counts: "Weapon", ashore: 0.8, below: 0.8,
     text: "A fifth less risk for the crew, ashore and on dives. Nobody asks how it fires under water." },
   { name: "Harpoon",     color: "#8c9aa1", picture: 66, wide: 2, at: [-0.1, -1, 5.2, 2.6], shape: ["#####"], counts: "Weapon", ashore: 0.9, below: 0.7,
     text: "Nearly a third less risk on dives, and a little less ashore. Sharks are only half as dangerous." },
-  { name: "Ammo Box",    color: "#a9794a", picture: 69, at: [-0.19, -0.37, 3.38, 2.63], shape: ["###", "###"], counts: "Storage box", holds: ["Cannonballs", "Weapon"], grid: [5, 3],
-    text: "Bigger on the inside. Click it to open it. Holds Cannonballs and weapons, which work just as well in here." },
+  { name: "Ammo Box",    color: "#a9794a", picture: 69, at: [-0.19, -0.37, 3.38, 2.63], shape: ["###", "###"], counts: "Storage box", holds: ["Cannonballs", "Weapon", "Spyglass", "Lamp"], grid: [5, 3],
+    text: "Bigger on the inside. Click it to open it. Holds Cannonballs, weapons, Spyglasses and Lamps, which all work just as well in here." },
   { name: "Food Sack",   color: "#b08a5a", picture: 70, at: [-0.36, -0.21, 2.72, 3.33], shape: ["##", "##", "##"], counts: "Storage box", holds: ["Food"], grid: [4, 3],
     text: "Bigger on the inside. Click it to open it. Holds any Food, and the crew can eat straight out of it. Nothing in here will cook." },
-  { name: "Wood Crate",  color: "#8d5f3a", picture: 71, at: [-0.18, -0.37, 3.27, 2.63], shape: ["###", "###"], counts: "Storage box", holds: ["Planks", "Nails"], grid: [4, 4],
-    text: "Bigger on the inside. Click it to open it. Holds Planks and Nails." },
+  { name: "Wood Crate",  color: "#8d5f3a", picture: 71, at: [-0.18, -0.37, 3.27, 2.63], shape: ["###", "###"], counts: "Storage box", holds: ["Planks", "Loose Planks", "Nails"], grid: [4, 4],
+    text: "Bigger on the inside. Click it to open it. Holds Planks, Loose Planks and Nails." },
+  { name: "Wicker Basket", color: "#b98a4e", picture: 9, crate: true, at: [-0.35, -0.35, 2.65, 2.65], shape: ["##", "##"], areas: [3], holds: ["Anything"], grid: [3, 3],
+    text: "Bigger on the inside, and nobody can say who wove it. Click it to open it. Holds anything that fits, except Hammocks and other boxes. Nothing in here will cook." },
 ];
 
 // Every kind of ordinary Food. They all feed the crew in the same way, one square at a time, so a bigger
 // one lasts longer. Everywhere else in this file, "Food" means a random one of these. Raw meat isn't here:
-// it is in ITEMS, because it needs a Stove. Add a new Food by adding a line.
+// it is in ITEMS, because it only comes from islands. Raw Fish can turn up anywhere but on the dock at the start. Add a new Food by adding a line.
 const FOOD_ICON = "\u{1F356}";
 const FOODS = [
   { name: "Salt Pork",     color: "#c9605a", picture: 56, at: [-0.24, -0.36, 3.49, 3.61], shape: [".##", "###", "##."], text: "Mostly salt. The pork is a rumour." },
@@ -117,7 +134,7 @@ const FOODS = [
   { name: "Limes",         color: "#a9c94f", picture: 29, at: [-0.28, -0.51, 2.49, 2.84], shape: ["##", "##"], text: "Keeps the scurvy off, and the faces sour." },
   { name: "Cheese",        color: "#f0c64a", picture: 30, at: [-0.4, -0.42, 2.8, 2.84], shape: ["##", "##"], text: "It was a different colour when you bought it." },
   { name: "Bananas",       color: "#efd95c", picture: 31, at: [-0.22, -0.35, 3.56, 3.69], shape: ["..#", "###", "###"], text: "Unlucky aboard, so they say. Delicious, though." },
-  { name: "Salt Cod",      color: "#a9bcc4", picture: 32, at: [-0.06, -0.24, 3.42, 3.37], shape: [".##", ".##", "##."], text: "Stiff as a plank, and nearly as tasty." },
+  { name: "Raw Fish",      color: "#a9bcc4", picture: 32, at: [-0.06, -0.24, 3.42, 3.37], shape: [".##", ".##", "#.."], raw: true, cooked: "Cooked Fish", cookedPicture: 32, cookedAt: [-0.06, -0.24, 3.42, 3.37], text: "Cook it beside a Stove. Eaten raw, it upsets the whole crew." },
   { name: "Coconuts",      color: "#a87c55", picture: 33, at: [-0.21, -0.47, 3.31, 2.85], shape: ["###", "###"], text: "Good eating, once somebody finds the hammer." },
   { name: "Turnips",       color: "#c79bc0", picture: 34, at: [-0.54, -0.12, 2.02, 2.24], shape: ["#", "#"], text: "Nobody asked for turnips." },
   { name: "Pineapple",     color: "#e8a83e", picture: 35, at: [-0.73, -0.13, 3.47, 3.25], shape: ["##", "##", "##"], text: "Fit for a king. He'll be missing it by now." },
@@ -284,7 +301,7 @@ const DANGER_LEVELS = { stop: [30, 50], island: [3, 5] };
 //   risk:     the risk of getting hurt on islands is multiplied by this
 //   extraHit: how many more squares each collision smashes
 //   bonus:    how many extra items, picked from BONUS_LOOT, come with every find. On an island
-//             they are in the last chest that can be reached without crossing a ravine.
+//             they are in the last chest that can be reached without crossing a ravine, and are never Planks.
 //   distance: how much the score multiplier goes up at every stop
 //   threats:  the most red stops in this area, if that isn't THREAT_MAX
 const AREAS = [
@@ -315,15 +332,17 @@ const SCENERY = {
   trees: [0, 3, 5, 5, 6, 7, 7],
 };
 
-// Patches of ground on islands. Crossing one gives you the item it "gives", once each visit. "ground" is its
+// Patches of ground on islands. Crossing one gives you something, once each visit: "gives" lists what
+// it can be, with the chance of each as a percentage, which add up to 100. "ground" is its
 // row above, and "pictures" are what stands on its hexes, from art/props.png.
 // With "animals: true" only one of its hexes has a picture, so there is one animal to each field.
 const FIELDS = [
-  { name: "Hop Field", gives: "Hops", ground: "hops", pictures: [21, 23, 20, 22] },
-  { name: "Chicken Run", gives: "Raw Chicken", ground: "chickens", animals: true, pictures: [12, 17, 15, 14, 13, 16] },
-  { name: "Pig Wallow", gives: "Raw Pork", ground: "pigs", animals: true, pictures: [4, 1, 2, 3, 0] },
-  { name: "Goat Hill", gives: "Raw Goat", ground: "goats", animals: true, pictures: [6, 8, 10, 11, 9, 7] },
+  { name: "Hop Field", always: [2, 3, 4], gives: [{ chance: 100, finds: ["Hops"] }], ground: "hops", pictures: [21, 23, 20, 22] },
+  { name: "Chicken Run", gives: [{ chance: 45, finds: ["Raw Chicken"] }, { chance: 45, finds: ["Raw Chicken Leg", "Raw Chicken Leg"] }, { chance: 10, finds: ["Raw Chicken Leg"] }], ground: "chickens", animals: true, pictures: [12, 17, 15, 14, 13, 16] },
+  { name: "Pig Wallow", gives: [{ chance: 50, finds: ["Raw Pork"] }, { chance: 50, finds: ["Raw Pork Leg"] }], ground: "pigs", animals: true, pictures: [4, 1, 2, 3, 0] },
+  { name: "Goat Hill", gives: [{ chance: 50, finds: ["Raw Goat"] }, { chance: 50, finds: ["Raw Goat Leg"] }], ground: "goats", animals: true, pictures: [6, 8, 10, 11, 9, 7] },
 ];
+// "always" lists the areas where every island that has any fields has this one.
 const FIELD_SIZE = 4;    // the most hexes in each one
 
 // Ships are named with one word from each list, such as the Crimson Gull.
@@ -372,13 +391,17 @@ const LURED = { Happy: 0, Content: 20, Unhappy: 70 };
 //   "altar: true" adds an altar with paving around it, where Relics can be left.
 //   "fields" is how many different FIELDS the island has, picked at random.
 //   "pickups" are items lying in the open. You can only find each one once in a voyage.
+//   "sometimes" lists items that might be lying in the open, with the chance of each as a percentage. These can be found again.
+//   "washedUp" is the fewest and the most heaps of broken planks on its beaches. Each one gives Loose Planks.
 //   "fog: true" hides rocks and ravines until the crew are next to them. "shifts: true" moves them after every trip.
 // A wreck has "dive" instead: "risk" is the chance of getting hurt per hex at the surface, as a percentage, which goes up with
 // depth. "loot" lists what the crates and barrels hold, from the shallowest to the deepest, and "empties" is how many more hold
 // nothing. "hidden" can only be seen with a Lamp, "strange" is in something that might bite, and "timbers" block the way.
+//   "lying" lists items that lie in the open on the wreck, where anyone can see what they are.
 //   "sharks" is how many swim around it. Nobody can swim through one, and it is riskier right beside them. They move after every dive.
 // "boost" means having every item in "needs" aboard switches outcomes to their "boosted" chances.
 // If there is a "uses" item, one of them is used up.
+// "without" names an item that you do very badly without: with none aboard, outcomes switch to their "unarmed" chances.
 // A trader has "trade" instead of outcomes: everything in "always", plus one pick from "oneOf".
 //   "curse" lists what might happen to you after a trade: "hurt" (someone gets hurt) or "hole" (one hole in the hull).
 // How often a "threat" turns up: the chance each time new places are offered, as a percentage, the most in
@@ -386,6 +409,8 @@ const LURED = { Happy: 0, Content: 20, Unhappy: 70 };
 const THREAT_CHANCE = 40;
 const THREAT_MAX = 2;
 const THREAT_REST = 2;
+// The chance that each of the crew gets hurt at a "threat", as a percentage. Anyone who was already hurt dies instead.
+const THREAT_HURTS = 30;
 // What can float past, and its pictures on the sheet art/crates.png, which has 4 in each row: shut, then open.
 const CONTAINERS = [
   { name: "crate", shut: 0, open: 1 },
@@ -417,12 +442,12 @@ const EVENTS = [
   // ----- Calm waters -----
   { name: "Quiet Island", kind: "island", tag: "Island", symbol: 0, areas: [1], called: "{name}", text: "A quiet island. Palm trees, a still beach, and no footprints.",
     names: ["Parrot's Rest", "Little Biscuit", "Saint Agnes", "Turtleback", "Widow's Garden"],
-    island: { risk: 2, rocks: 0.18, fields: 1, chests: [["Food"], ["Water"], ["Cannonballs"]] } },
+    island: { risk: 2, rocks: 0.18, sometimes: { Lockpick: 40 }, washedUp: [1, 2], fields: 1, chests: [["Food"], ["Water"], ["Cannonballs"]] } },
   { name: "Overgrown Island", kind: "island", tag: "Jungle", symbol: 1, areas: [1], called: "{name}", text: "An overgrown island. Something in the trees goes quiet as you land.",
     names: ["Bramble Cay", "Old Tangle", "Green Molly", "The Thicket", "Snakeroot"],
-    island: { risk: 4, rocks: 0.28, lush: 1.8, fields: 1, ravine: true, hidden: ["Chest"], chests: [["Rope", "Nails"], ["Food", "Food"], ["Lamp", "Weapon"], ["Relic", "Water"]] } },
+    island: { risk: 4, rocks: 0.28, sometimes: { Lockpick: 40 }, washedUp: [1, 2], lush: 1.8, fields: 1, ravine: true, hidden: ["Chest"], chests: [["Rope", "Nails"], ["Food", "Food"], ["Lamp", "Weapon"], ["Relic", "Water"]] } },
   { name: "Stranded Shipwreck", tag: "Shipwreck", symbol: 2, areas: [1], called: "The wreck of the {ship}", text: "She {fate}. Her lamps are still lit.", 
-    dive: { risk: 1.2, timbers: 4, empties: 2, loot: ["Planks", "Food", "Pump", "Planks", "Hook"], hidden: "Chest", strange: "Chest" } },
+    dive: { risk: 1.2, timbers: 4, empties: 2, lying: ["Cannon"], loot: ["Planks", "Food", "Pump", "Planks", "Hook"], hidden: "Chest", strange: "Chest" } },
   { name: "Narrow Reef", tag: "Reef", symbol: 3, areas: [1], called: "{name}", text: "A gap in the reef, with something glinting beyond it.",
     names: ["The Shark's Grin", "Needle Pass", "The Broken Comb", "Captain's Regret"], outcomes: [
     { chance: 60, text: "You slip through and find a stash on the far side.", finds: ["Spyglass", "Chest", "Water"] },
@@ -450,10 +475,10 @@ const EVENTS = [
 
   // ----- Calm waters and the mist -----
   { name: "Ship Battle", tag: "Battle", symbol: 9, areas: [1, 2], called: "The {ship}", text: "A pirate ship under black sails, and she has seen you.",
-    boost: { needs: ["Cannon", "Cannonballs"], uses: "Cannonballs", text: "Your cannon roars." }, outcomes: [
-    { chance: 35, boosted: 75, text: "They surrender without firing a shot.", finds: ["Chest", "Food", "Weapon"], recruit: 40 },
-    { chance: 40, boosted: 20, text: "You win, but not before they land a shot.", finds: ["Chest", "Cannonballs", "Planks"], damage: ["cannonball"] },
-    { chance: 25, boosted: 5, text: "They rake your hull with cannon fire and ram you before you escape.", damage: ["cannonball", "cannonball", "collision"] },
+    boost: { needs: ["Cannon", "Cannonballs"], uses: "Cannonballs", text: "Your cannon roars." }, without: "Cannon", outcomes: [
+    { chance: 35, boosted: 75, unarmed: 4, text: "They surrender without firing a shot.", finds: ["Chest", "Food", "Weapon"], recruit: 40 },
+    { chance: 40, boosted: 20, unarmed: 6, text: "You win, but not before they land a shot.", finds: ["Chest", "Cannonballs", "Planks"], damage: ["cannonball"] },
+    { chance: 25, boosted: 5, unarmed: 90, text: "They rake your hull with cannon fire and ram you before you escape.", damage: ["cannonball", "cannonball", "collision"] },
   ] },
   { name: "Trade Post", kind: "trader", tag: "Trader", symbol: 10, areas: [1, 2], called: "{name}", text: "A trade post. Lanterns on a jetty, and someone waving you in.",
     names: ["The Rusty Anchor", "Honest Tom's", "Barnacle Bess's", "The Last Lantern"],
@@ -462,7 +487,7 @@ const EVENTS = [
   // ----- The mist -----
   { name: "Fogbound Island", kind: "island", tag: "Foggy island", symbol: 11, areas: [2], called: "{name}", text: "An island wrapped in fog. You can only see the ground around your feet.",
     names: ["Lost Sunday", "Grey Hannah", "The Muffled Isle", "Nobody's Acre", "Whisper Cay"],
-    island: { risk: 3, rocks: 0.22, fields: 2, fog: true, pickups: ["Stove"], chests: [["Water"], ["Food", "Planks"], ["Spyglass"]] } },
+    island: { risk: 3, rocks: 0.22, sometimes: { Lockpick: 40 }, washedUp: [1, 2], fields: 2, fog: true, pickups: ["Stove"], chests: [["Water"], ["Food"], ["Spyglass"]] } },
   { name: "Whirlpool", tag: "Whirlpool", symbol: 12, areas: [2, 4], threat: true, called: "{name}", text: "A whirlpool, turning slowly. It has swallowed better ships than yours.",
     names: ["The Drain", "Old Dizzy", "The Devil's Teacup", "Mother's Spoon"], outcomes: [
     { chance: 40, text: "It spins you round and spits you out, along with someone else's cargo.", finds: ["Chest", "Food", "Water", "Lamp"], spin: true },
@@ -488,7 +513,7 @@ const EVENTS = [
   // ----- The mist and the deep mist -----
   { name: "Nameless Temple", kind: "temple", tag: "Temple", symbol: 17, areas: [2, 3, 4], rarity: { 4: 0.5 }, called: "{name}", text: "Black steps, worn by something that wasn't feet, climb to an altar older than the sea. The stones are warm.",
     names: ["Yhl-Gothar", "The Listening Stones", "The Place Beneath", "Where It Dreams", "The Wrong Angle"],
-    island: { risk: 3, rocks: 0.2, altar: true, fields: 1, chests: [["Food"], ["Water"], ["Chest"]] } },
+    island: { risk: 3, rocks: 0.2, sometimes: { Lockpick: 40, "Wicker Basket": 50 }, washedUp: [1, 2], altar: true, fields: 2, chests: [["Food"], ["Water"], ["Chest"]] } },
 
   // ----- The deep mist -----
   { name: "The Other Ship", tag: "Your ship?", symbol: 18, areas: [3], threat: true, text: "She is exactly like yours, down to the scratches. Your own crew are waving from her rail.", outcomes: [
@@ -499,7 +524,7 @@ const EVENTS = [
   ] },
   { name: "Shifting Island", kind: "island", tag: "Moving island", symbol: 20, areas: [3, 4], rarity: { 4: 0.15 }, called: "{name}", text: "An island half hidden in fog, that won't hold still. The rocks move whenever you do.",
     names: ["The Unfinished Isle", "Yesterday", "The Island That Blinked", "Elsewhere", "Not Here"],
-    island: { risk: 4, rocks: 0.25, fields: 2, shifts: true, fog: true, ravine: true, chests: [["Food"], ["Water", "Hook"], ["Relic", "Chest"]] } },
+    island: { risk: 4, rocks: 0.25, sometimes: { Lockpick: 40, "Wicker Basket": 50 }, washedUp: [1, 2], fields: 2, shifts: true, fog: true, ravine: true, chests: [["Food"], ["Water", "Hook"], ["Relic", "Chest"]] } },
   { name: "Ghost Ship", kind: "trader", tag: "Ghost trader", symbol: 21, areas: [3], called: "The ghost of the {ship}", text: "She {fate}. Her crew would still like to trade.",
     trade: { oneOf: ["Chest", "Spyglass"], always: ["Food", "Water", "Planks", "Lamp", "Cask", "Weapon", "Storage box"], curse: ["hurt", "hole"] } },
   { name: "Sirens", tag: "Sirens", symbol: 22, areas: [3], called: "{name}", text: "Singing, from the rocks. Only a happy crew can be trusted not to listen.", lure: true,
@@ -522,13 +547,13 @@ const EVENTS = [
 
   // ----- The storm. There are no traders and hardly any land, so Food and Water come from battles and wrecks. -----
   { name: "Storm Battle", tag: "Storm battle", symbol: 27, areas: [4], called: "The {ship}", text: "She comes out of the rain with every gun showing. There is nowhere to hide from her.",
-    boost: { needs: ["Cannon", "Cannonballs"], uses: "Cannonballs", text: "Your cannon roars back at the thunder." }, outcomes: [
-    { chance: 35, boosted: 70, text: "A wave turns her side on to your guns, and her crew think better of it.", finds: ["Chest", "Food", "Water", "Weapon"], recruit: 30 },
-    { chance: 40, boosted: 22, text: "You win, but her guns and the sea both get a say.", finds: ["Food", "Water", "Planks", "Cannonballs"], damage: ["cannonball", "cannonball"] },
-    { chance: 25, boosted: 8, text: "She rides down a wave and straight into you.", damage: ["collision", "cannonball", "cannonball"] },
+    boost: { needs: ["Cannon", "Cannonballs"], uses: "Cannonballs", text: "Your cannon roars back at the thunder." }, without: "Cannon", outcomes: [
+    { chance: 35, boosted: 70, unarmed: 4, text: "A wave turns her side on to your guns, and her crew think better of it.", finds: ["Chest", "Food", "Water", "Weapon"], recruit: 30 },
+    { chance: 40, boosted: 22, unarmed: 6, text: "You win, but her guns and the sea both get a say.", finds: ["Food", "Water", "Planks", "Cannonballs"], damage: ["cannonball", "cannonball"] },
+    { chance: 25, boosted: 8, unarmed: 90, text: "She rides down a wave and straight into you.", damage: ["collision", "cannonball", "cannonball"] },
   ] },
   { name: "Storm Wreck", tag: "Sharks", symbol: 28, areas: [4], called: "The wreck of the {ship}", text: "She went down tonight, with a full hold. There are fins circling above her.",
-    dive: { risk: 1.3, timbers: 5, empties: 1, sharks: 3, loot: ["Food", "Planks", "Water", "Food", "Water"], hidden: "Relic", strange: "Chest" } },
+    dive: { risk: 1.3, timbers: 5, empties: 1, sharks: 3, lying: ["Cannon"], loot: ["Food", "Planks", "Water", "Food", "Water"], hidden: "Relic", strange: "Chest" } },
   { name: "Wreckage", tag: "Wreckage", symbol: 29, areas: [4], called: "What's left of the {ship}", text: "Barrels and broken masts, thrown about by the waves. Somebody was here an hour ago.", outcomes: [
     { chance: 50, text: "You get in among the barrels. Click one to see what's inside.", finds: ["Food", "Water", "Planks", "Nails"], adrift: 70, empties: 2 },
     { chance: 50, text: "A broken mast comes down a wave and straight through the hull.", damage: ["collision"] },

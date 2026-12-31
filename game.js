@@ -168,7 +168,7 @@ function looksOf({ item, quality, cooked, brewing }) {
   if (brewing) return { name: "Brewing Hops", color: item.color, picture: item.picture, at: item.at, text: "Bubbling away. This will be Grog by the next stop, or once you have rested at anchor." };
   if (cooked) return { name: item.cooked, color: "#b5673a", picture: item.cookedPicture, at: item.cookedAt, text: `Hot from the Stove. Each square feeds the crew like ${COOKED_WORTH}, and eating it lifts everyone's mood until the next stop.` };
   const version = item.qualities ? item.qualities[quality] : item;
-  return { name: version.name, color: version.color, picture: version.picture, at: version.at, wide: version.wide, text: version === item ? item.text : `${item.text} ${version.text}`.trim() };
+  return { name: version.name, color: version.color, picture: version.picture, at: version.at, wide: version.wide, crate: version.crate, text: version === item ? item.text : `${item.text} ${version.text}`.trim() };
 }
 
 // The best version of an item in the hold: 0 for none, then 1, 2 or 3.
@@ -188,12 +188,13 @@ function realFinds(list) {
 }
 
 // Names that stand for a whole kind of item, and what each one can turn out to be.
-const KINDS = { Food: FOODS, Weapon: ITEMS.filter(item => item.counts === "Weapon"), "Storage box": ITEMS.filter(item => item.holds) };
+const KINDS = { Food: FOODS, Weapon: ITEMS.filter(item => item.counts === "Weapon"), "Storage box": ITEMS.filter(item => item.counts === "Storage box") };
 
 // Pick one of a kind, such as Bananas for "Food", and one that isn't aboard already if possible.
 function pickKind(kind, taken = []) {
-  const fresh = KINDS[kind].filter(({ name }) => !taken.includes(name) && !pieces.some(p => p.item.name === name));
-  return pickRandom(fresh.length ? fresh : KINDS[kind]).name;
+  const all = KINDS[kind].filter(item => !item.raw || phase !== "dock");     // nobody sets out with raw food
+  const fresh = all.filter(({ name }) => !taken.includes(name) && !pieces.some(p => p.item.name === name));
+  return pickRandom(fresh.length ? fresh : all).name;
 }
 
 // A list of finds where each kind, such as "Food", has become a real item, such as Bananas.
@@ -554,25 +555,31 @@ function lockpicker() {
   return crew.find(person => person.picksLocks && !person.hurt) || null;
 }
 
+// Whether a Lockpick can open a Chest right now. It is only used when nobody can pick the lock.
+function canUseLockpick() {
+  return ["choose", "stow"].includes(phase) && aboard("Chest") && aboard("Lockpick") && !lockpicker();
+}
+
 // How to open a Chest, or what is stopping you.
 function chestHint() {
-  if (lockpicker()) return "Use the button below to open it.";
+  if (lockpicker() || canUseLockpick()) return "Use the button below to open it.";
   const person = crew.find(p => p.picksLocks);
-  if (!person) return "Nobody aboard can pick locks.";
+  if (!person) return aboard("Lockpick") ? "Your Lockpick can open it once it is in the hold and you have set sail." : "Nobody aboard can pick locks. A Lockpick would open it.";
   if (person.hurt) return `${person.name} can open it after a rest at anchor.`;
   return `${person.name} can open it once it is in the hold and you have set sail.`;
 }
 
 function openChest() {
   const person = lockpicker();
-  if (!person) return;
+  if (!person && !canUseLockpick()) return;
+  if (!person) useUp("Lockpick");
   if (phase === "choose") keptOffers = offers;    // come back to the same choices afterwards
   phase = "stow";
   useUp("Chest");
   const [fewest, most] = CHEST_ITEMS;
   const found = nameKinds(realFinds(luckOf(Array.from({ length: fewest + Math.floor(Math.random() * (most - fewest + 1)) }, () => pickRandom(CHEST_LOOT)))));
   found.forEach(name => addCargo(name));
-  say(`${person.name} picks the lock. Inside: ${found.map(foundName).join(", ")}. Stow what you can before you sail on.`);
+  say(`${person ? `${person.name} picks the lock.` : "The lock clicks open, and the Lockpick snaps."} Inside: ${found.map(foundName).join(", ")}. Stow what you can before you sail on.`);
   draw();
 }
 
@@ -683,7 +690,14 @@ function setSail() {
 
 // Whether a box takes this kind of item at all. Nothing can go in or out of a box until the trader has been paid.
 function takes(box, piece) {
-  return Boolean(box.item.holds) && !box.trader && !piece.trader && box.item.holds.some(name => countsAs(piece, name));
+  return Boolean(box.item.holds) && !box.trader && !piece.trader &&
+    box.item.holds.some(name => name === "Anything" ? !piece.item.holds && piece.item.name !== "Hammock" : countsAs(piece, name));
+}
+
+// What a box takes, in words.
+function holdsWhat(box) {
+  const words = { Weapon: "weapons", Spyglass: "Spyglasses", Lamp: "Lamps", Anything: "anything except Hammocks and other boxes" }, list = box.item.holds.map(name => words[name] || name);
+  return list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}` : list[0];
 }
 
 function fitsInside(box, piece, col, row) {
@@ -731,7 +745,7 @@ function boxTarget() {
 // Click a box to look inside it, and click it again to close it.
 function toggleBox(box) {
   openBox = openBox === box ? null : box;
-  if (openBox) say(`${looksOf(box).name}: drag things in or out. It takes ${box.item.holds.map(name => name === "Weapon" ? "weapons" : name).join(" and ")}. Click it again to close it.`);
+  if (openBox) say(`${looksOf(box).name}: drag things in or out. It takes ${holdsWhat(box)}. Click it again to close it.`);
 }
 
 // ---------- ISLANDS ----------
@@ -812,7 +826,7 @@ function makeRavine() {
 
 // Make a random island: a rough oval of land with rocks on it, and chests that can all be reached.
 // If there is a ravine, the last chest is beyond it and needs a bridge.
-function makeIsland({ rocks, chests, ravine, hidden, cache, pickups = [], fields = 0, altar }) {
+function makeIsland({ rocks, chests, ravine, hidden, cache, pickups = [], washedUp = [0, 0], fields = 0, altar }) {
   const start = [0, (HEX_ROWS - 1) / 2];
   while (true) {
     const land = new Map();
@@ -843,6 +857,13 @@ function makeIsland({ rocks, chests, ravine, hidden, cache, pickups = [], fields
     if (hidden) placed.push({ hex: emptySpot(), items: hidden, open: false, hidden: true });
     if (cache) placed.push({ hex: emptySpot(), items: cache, open: false, cache: true });
     pickups.forEach(name => placed.push({ hex: emptySpot(), items: [name], open: false, pickup: name }));
+    // Broken planks wash up on the beach, so somewhere beside the sea.
+    const free = near.filter(s => !placed.some(chest => chest.hex === s.hex)), beach = free.filter(s => neighbours(s.hex).some(next => !land.has(hexKey(next))));
+    for (let left = washedUp[0] + Math.floor(Math.random() * (washedUp[1] - washedUp[0] + 1)); left > 0 && beach.length; left--) {
+      const [spot] = beach.splice(Math.floor(Math.random() * beach.length), 1);
+      placed.push({ hex: spot.hex, items: ["Loose Planks"], open: false, pickup: "Loose Planks" });
+    }
+    if (washedUp[0] && !placed.some(chest => chest.pickup === "Loose Planks")) continue;     // no beach within reach, so try again
     return { land, start, altar: shrine, chests: placed, fields: makeFields(fields, near.map(s => s.hex).filter(hex => !placed.some(chest => chest.hex === hex))) };
   }
 }
@@ -878,7 +899,8 @@ function useAltar(person) {
 function makeFields(count, hexes) {
   let kinds = [...FIELDS], free = [...hexes];
   return Array.from({ length: Math.min(count, kinds.length) }, () => {
-    const kind = pickRandom(kinds), seed = pickRandom(free);
+    const must = kinds.filter(({ always }) => always && always.includes(area + 1));
+    const kind = pickRandom(must.length ? must : kinds), seed = pickRandom(free);
     kinds = kinds.filter(other => other !== kind);
     const beside = new Set(neighbours(seed).map(hexKey));
     const patch = [seed, ...free.filter(hex => beside.has(hexKey(hex)))].slice(0, FIELD_SIZE);
@@ -956,15 +978,22 @@ function chestsOn(route) {
   return chestsSeen().filter(chest => !chest.open && route.some(hex => hexKey(hex) === hexKey(chest.hex)));
 }
 
+// Whether an item can turn up here. Some belong to certain areas, and some don't while somebody in the crew can already do the same thing.
+function canTurnUp(name) {
+  const { notWith, areas } = ITEMS.find(item => item.name === name) || {};
+  return (!areas || areas.includes(area + 1)) && (!notWith || !crew.some(person => person[notWith]));
+}
+
 function openIsland(event, news) {
   phase = "island";
   const spotter = whoManages("findsCache");
   if (spotter) news += `${spotter.name} spots a cache of supplies! `;
-  const pickups = (event.island.pickups || []).filter(name => !pickedUp.includes(name));
+  const { sometimes = {} } = event.island, lucky = Object.keys(sometimes).filter(name => canTurnUp(name) && Math.random() * 100 < sometimes[name]);
+  const pickups = [...(event.island.pickups || []).filter(name => !pickedUp.includes(name)), ...lucky];
   island = { ...makeIsland({ ...event.island, pickups, cache: spotter && CACHE }), event, risk: islandRisk(event), route: null, loot: [],
     places: new Map(), selected: crew.find(person => !person.hurt) || null };
   const last = island.chests[event.island.chests.length - (event.island.ravine ? 2 : 1)];
-  last.items = [...last.items, ...bonusItems()];
+  last.items = [...last.items, ...bonusItems(BONUS_LOOT.filter(name => name !== "Planks"))];
   island.chests.forEach(chest => { chest.items = nameKinds(realFinds(luckOf(chest.items))); });
   if (event.island.fog) {
     island.land.forEach(spot => { spot.unseen = true; });
@@ -1079,14 +1108,20 @@ function sendCrew() {
     opened.forEach(chest => { chest.open = true; loot.push(...chest.items); if (chest.pickup) pickedUp.push(chest.pickup); });
     const items = opened.flatMap(chest => chest.items);
     const crossed = island.fields.filter(field => !field.crossed && route.some(hex => fieldAt(hex) === field));
-    crossed.forEach(field => { field.crossed = true; loot.push(field.kind.gives); });
+    crossed.forEach(field => { field.crossed = true; field.found = fieldFinds(field.kind); loot.push(...field.found); });
     say((route.length < planned ? `${person.name} finds the way blocked in the fog, and stops there.` : `${person.name} makes it safely.`) + (items.length ? ` Found: ${items.map(foundName).join(", ")}. +${earned} points.` : "") +
-      crossed.map(({ kind }) => ` Crossed the ${kind.name}: ${kind.gives}.`).join("") +
+      crossed.map(({ kind, found }) => ` Crossed the ${kind.name}: ${found[0]}${found.length > 1 ? ` x${found.length}` : ""}.`).join("") +
       (isAltar(route[route.length - 1]) ? useAltar(person) : ""));
   }
   island.route = null;
   if (island.event.island.shifts) { shiftRocks(); if (island.event.island.fog) lightFog(); }
   draw();
+}
+
+// What crossing a field gives you this time.
+function fieldFinds({ gives }) {
+  let roll = Math.random() * 100;
+  return (gives.find(({ chance }) => (roll -= chance) < 0) || gives[0]).finds;
 }
 
 // Take everything found back to the boat to be stowed.
@@ -1135,12 +1170,13 @@ function makeSea() {
 
 // Make a wreck where everything can be reached and brought up by someone who is fresh, even without a Hook.
 // If that keeps failing, it tries with fewer timbers, and in the end it settles for what it has.
-function makeWreck({ loot, empties = 0, hidden, strange, timbers = 0 }) {
+function makeWreck({ loot, empties = 0, hidden, strange, lying = [], timbers = 0 }) {
   const contents = [...loot];
   for (let i = 0; i < empties; i++) contents.splice(1 + Math.floor(Math.random() * contents.length), 0, null);
   const wanted = contents.map((item, i) => ({ item, place: WRECK_LAYOUT[Math.min(i, WRECK_LAYOUT.length - 1)] }));
   if (hidden) wanted.push({ item: hidden, place: "lower", hidden: true });
   if (strange) wanted.push({ item: strange, place: pickRandom(["lower", "floor"]), strange: true });
+  lying.forEach(item => wanted.push({ item, place: pickRandom(["deck", "upper"]), lying: true }));
   for (let tries = 0; ; tries++) {
     const water = makeSea(), finds = [];
     for (const want of wanted) {
@@ -1510,8 +1546,8 @@ function travel() {
 }
 
 // The extra items that come with a find in this area.
-function bonusItems() {
-  return Array.from({ length: AREAS[area].bonus }, () => pickRandom(BONUS_LOOT));
+function bonusItems(list = BONUS_LOOT) {
+  return Array.from({ length: AREAS[area].bonus }, () => pickRandom(list));
 }
 
 // The chance of getting hurt on each hex of an island or a dive in this area, as a percentage.
@@ -1557,6 +1593,7 @@ function lureChance(event) {
 
 function chanceOf(event, outcome) {
   if (event.lure) return outcome.damage ? lureChance(event) : 100 - lureChance(event);
+  if (event.without && !aboard(event.without)) return outcome.unarmed;
   return isBoosted(event) ? outcome.boosted : outcome.chance;
 }
 
@@ -1617,7 +1654,14 @@ function visit(event) {
   const losses = Object.entries(outcome.loses || {});
   const unpaid = losses.some(([name, amount]) => supply(name) < amount) ? outcome.unpaid || [] : [];
   const damage = [...(outcome.damage || []), ...unpaid];
-  const nuisance = sufferNuisance(outcome, losses);
+  const sore = crew.filter(person => person.hurt);
+  const nuisance = sufferNuisance(outcome, losses) + (event.threat ? sufferThreat(sore) : "");
+  if (!crew.length) {
+    endVoyage("Lost at sea");
+    say(`${news}${titleOf(event)}: ${text}${nuisance} There is nobody left to sail the ship.`);
+    draw();
+    return;
+  }
   const recruit = outcome.recruit ? findRecruit(outcome.recruit) : null;
   const finds = recruit ? (recruit.noHammock ? [] : ["Hammock"]) : outcome.finds ? nameKinds(realFinds(luckOf([...outcome.finds, ...bonusItems()]))) : [];
   const boost = isBoosted(event) ? event.boost.text + " " : "";
@@ -1693,6 +1737,22 @@ function sufferNuisance(outcome, losses) {
     report += ` ${pickRandom(crew).name} won't say what they saw.`;
   }
   return report;
+}
+
+// Each of the crew might get hurt at a red stop, and anyone who was hurt before they got there dies instead. "sore" is who
+// that was. Returns what to tell the player.
+function sufferThreat(sore) {
+  const struck = crew.filter(person => (sore.includes(person) || !person.hurt) && Math.random() * 100 < THREAT_HURTS && !shrugsOff());
+  const lost = struck.filter(person => sore.includes(person)), hurt = struck.filter(person => !sore.includes(person));
+  hurt.forEach(person => {
+    person.hurt = 1;
+    cheerUp(`${person.name} getting hurt`, CHEER.injury);
+  });
+  crew = crew.filter(person => !lost.includes(person));
+  lost.forEach(person => cheerUp(`Losing ${person.name}`, CHEER.death));
+  const list = people => people.map(person => person.name).join(", ").replace(/, ([^,]*)$/, " and $1");
+  return (hurt.length ? ` ${list(hurt)} ${hurt.length > 1 ? "are" : "is"} hurt, and will need a rest at anchor.` : "")
+    + (lost.length ? ` ${list(lost)} ${lost.length > 1 ? "were" : "was"} already hurt, and ${lost.length > 1 ? "do" : "does"} not survive it.` : "");
 }
 
 // What a mild trouble will cost you, or nothing for any other event. Unlike danger, this needs no Spyglass.
@@ -1788,8 +1848,8 @@ function drawParty() {
   const party = document.getElementById("party");
   const send = document.getElementById("send");
   const open = document.getElementById("open");
-  open.hidden = !lockpicker();
-  if (!open.hidden) open.textContent = `${lockpicker().name} opens the Chest`;
+  open.hidden = !lockpicker() && !canUseLockpick();
+  if (!open.hidden) open.textContent = lockpicker() ? `${lockpicker().name} opens the Chest` : "Use the Lockpick on the Chest";
   const brew = document.getElementById("brew");
   brew.hidden = !canBrew();
   brew.textContent = `Brew Grog (uses Hops and ${BREW_WATER} Water)`;
@@ -2129,14 +2189,15 @@ function drawIsland() {
 
   chestsSeen().forEach(({ hex, open, cache, pickup }) => {
     if (pickup && open) return;
-    const [x, y] = hexCentre(hex);
-    if (open || cache) {
+    const [x, y] = hexCentre(hex), item = ITEMS.find(item => item.name === (pickup || "Chest"));
+    const lying = item.crate ? item.picture : item.ashorePicture;
+    if (open || cache || lying) {
       ctx.globalAlpha = open ? 0.8 : 1;
-      const number = open ? SEA_CHEST.open : CONTAINERS[0].shut;
+      const number = open ? SEA_CHEST.open : lying || CONTAINERS[0].shut;
       if (ready(crates)) ctx.drawImage(crates, number % 4 * 48, Math.floor(number / 4) * 48, 48, 48, x - 24, y - 26, 48, 48);
       ctx.globalAlpha = 1;
     } else if (ready(sheet)) {
-      drawPicture(ITEMS.find(item => item.name === (pickup || "Chest")).picture, x, y, PICTURE * 1.5);
+      drawPicture(item.picture, x, y, PICTURE * 1.5);
     }
   });
 
@@ -2214,8 +2275,8 @@ function areaCard(next) {
 // Everything a destination might give you, for the better Spyglasses.
 function mightHold(event) {
   const items = event.trade ? [...event.trade.oneOf, ...event.trade.always]
-    : event.island ? [...event.island.chests.flat(), ...(event.island.pickups || []).filter(name => !pickedUp.includes(name))]
-    : event.dive ? [...event.dive.loot, event.dive.hidden, event.dive.strange].filter(Boolean)
+    : event.island ? [...event.island.chests.flat(), ...(event.island.pickups || []).filter(name => !pickedUp.includes(name)), ...Object.keys(event.island.sometimes || {}).filter(canTurnUp), ...(event.island.washedUp ? ["Loose Planks"] : [])]
+    : event.dive ? [...event.dive.loot, event.dive.hidden, event.dive.strange, ...(event.dive.lying || [])].filter(Boolean)
     : event.outcomes.flatMap(outcome => outcome.finds || []);
   const list = [...new Set(realFinds(items).map(foundName))];
   if (event.outcomes && event.outcomes.some(outcome => outcome.recruit)) list.push("a new crew member");
@@ -2236,7 +2297,7 @@ function eventCard(event) {
     : !exact ? `Danger: ${dangerWord(event)}`
     : event.island ? `Risk ashore: ${shownRisk(event)}% for each hex walked` : event.dive ? `Risk below: ${shownRisk(event)}% for each hex, and worse with depth` : `Chance of damage: ${risk(event)}%`;
   const trouble = levelOf("Lamp") >= 3 && event.outcomes && event.roll !== undefined && pickOutcome(event).damage;
-  const button = card(titleOf(event), event.text, [event.threat ? "It will wait here until you face it" : "", trouble ? "The Beacon Lamp dims. Trouble waits here" : "", danger, spyglass >= 2 ? mightHold(event) : ""]
+  const button = card(titleOf(event), event.text, [event.threat ? `It will wait until you face it. ${THREAT_HURTS}% chance for each of the crew to get hurt${crew.some(person => person.hurt) ? ", or die if they already are" : ""}` : "", trouble ? "The Beacon Lamp dims. Trouble waits here" : "", danger, spyglass >= 2 ? mightHold(event) : ""]
     .filter(Boolean).join(". "), () => visit(event));
   if (event.tag) button.append(symbolOf(event.symbol, event.tag));
   button.classList.toggle("threat", Boolean(event.threat));
@@ -2475,7 +2536,7 @@ function drawDive() {
   // Everything else stays sharp. A ring shows what is in reach with the breath that is left.
   const from = plan.length ? plan : [];
   seen.forEach(find => {
-    if (find.opened && find.kind === SEA_CHEST) return;     // it was carried up whole
+    if (find.opened && (find.lying || find.kind === SEA_CHEST)) return;     // it was carried up whole
     const [x, y] = hexCentre(find.hex), way = !find.opened && selected ? diveRoute([...from, find]) : null;
     const near = plan.includes(find) || Boolean(way) && breathFor(way, from.length + 1) <= breathOf(selected);
     if (!find.opened && near) {
@@ -2486,7 +2547,8 @@ function drawDive() {
     ctx.globalAlpha = find.opened ? 0.55 : near ? 1 : 0.6;
     const number = find.opened ? find.kind.open : find.kind.shut;
     ctx.imageSmoothingEnabled = false;
-    if (crates.complete && crates.naturalWidth) ctx.drawImage(crates, number % 4 * 48, Math.floor(number / 4) * 48, 48, 48, x - 24, y - 24, 48, 48);
+    if (find.lying && ready(sheet)) drawPicture(ITEMS.find(item => item.name === find.item).picture, x, y, PICTURE * 1.5);
+    else if (crates.complete && crates.naturalWidth) ctx.drawImage(crates, number % 4 * 48, Math.floor(number / 4) * 48, 48, 48, x - 24, y - 24, 48, 48);
     ctx.globalAlpha = 1;
     if (plan.includes(find)) title(String(plan.indexOf(find) + 1), x + 14, y - 12, "#ffd866");
   });
@@ -2526,9 +2588,9 @@ function drawDive() {
 
 // An item is a picture lying over its squares. The box around it only shows while you are holding it.
 function drawPiece(p) {
-  const [x, y] = position(p).map(Math.round), look = looksOf(p);
-  if (p === held || !ready(sheet)) drawBox(cells(p.shape), x, y, look.color);
-  if (ready(sheet)) ctx.drawImage(pictureOf(look, p.item.shape, p.shape), x - CELL / 2, y - CELL / 2, (p.item.shape[0].length + 1) * CELL, (p.item.shape.length + 1) * CELL);
+  const [x, y] = position(p).map(Math.round), look = looksOf(p), drawn = ready(look.crate ? crates : sheet);
+  if (p === held || !drawn) drawBox(cells(p.shape), x, y, look.color);
+  if (drawn) ctx.drawImage(pictureOf(look, p.item.shape, p.shape), x - CELL / 2, y - CELL / 2, (p.item.shape[0].length + 1) * CELL, (p.item.shape.length + 1) * CELL);
 }
 
 // The insides of the open box, on a panel of its own.
@@ -2539,22 +2601,22 @@ function drawOpenBox() {
     ctx.fillStyle = color;
     ctx.fillRect(x - PANEL - edge, y - PANEL_TOP - edge, wide + 2 * edge, high + 2 * edge);
   });
-  title(looksOf(openBox).name, x, y - 14);
+  title(looksOf(openBox).name, across > 3 ? x : x - 10, y - 14);     // a long name only just fits over a narrow box
   for (let r = 0; r < down; r++) for (let c = 0; c < across; c++) square(x + c * CELL, y + r * CELL, "#5d4334");
   pieces.forEach(p => { if (p.box === openBox && !(drag && p === drag.piece)) drawPiece(p); });
 }
 
 // The picture of an item with any used-up squares cut away, and half a square of room all round. Each one is only drawn once.
 const cutouts = new Map();
-function pictureOf({ picture, at, wide = 1 }, whole, left) {
-  const key = `${picture} ${at} ${left}`;
+function pictureOf({ picture, at, wide = 1, crate }, whole, left) {
+  const key = `${picture} ${at} ${left}`, [from, across, size] = crate ? [crates, 4, 48] : [sheet, 8, PICTURE];
   if (cutouts.has(key)) return cutouts.get(key);
   const cut = Object.assign(document.createElement("canvas"), { width: (whole[0].length + 1) * CELL * SHARPNESS, height: (whole.length + 1) * CELL * SHARPNESS });
   const pen = cut.getContext("2d"), kept = (c, r) => left[r]?.[c] === "#", gone = ([c, r]) => !kept(c, r);
   pen.scale(CELL * SHARPNESS, CELL * SHARPNESS);     // so that everything below is measured in squares
   pen.translate(0.5, 0.5);
   pen.imageSmoothingEnabled = false;
-  pen.drawImage(sheet, picture % 8 * PICTURE, Math.floor(picture / 8) * PICTURE, wide * PICTURE, PICTURE, ...at);
+  pen.drawImage(from, picture % across * size, Math.floor(picture / across) * size, wide * size, size, ...at);
   const used = cells(whole).filter(gone);
   if (used.length) {
     // Only what lies over the squares that are left stays, with a dark edge where it was cut.
@@ -2767,7 +2829,7 @@ canvas.addEventListener("pointerup", () => {
   const mend = repairTarget(), into = boxTarget();
   if (into) {
     if (into.spot) putInside(into.box, piece, into.spot);
-    else say(takes(into.box, piece) ? `The ${looksOf(piece).name} won't fit there.` : `The ${looksOf(into.box).name} only takes ${into.box.item.holds.map(name => name === "Weapon" ? "weapons" : name).join(" and ")}.`);
+    else say(takes(into.box, piece) ? `The ${looksOf(piece).name} won't fit there.` : `That can't go in there. The ${looksOf(into.box).name} takes ${holdsWhat(into.box)}.`);
   } else if (mend.length) {
     repair(piece, mend);
   } else if (fits(piece, col, row)) {
