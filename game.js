@@ -20,9 +20,22 @@ const PICTURE = 32;                    // size of each picture on the sheet of i
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 ctx.scale(SHARPNESS, SHARPNESS);
-const sheet = new Image();              // the pictures of the items
+const ART = 16;                        // size of each square on the sheet of shapes
+const sheet = new Image();              // small pictures of the items, used ashore
+const shapes = new Image();             // the items as they look in the hold, filling their shapes
+const cutEdge = document.createElement("canvas");     // the same as "shapes", but all in dark ink
 sheet.onload = () => draw();
+shapes.onload = () => {
+  cutEdge.width = shapes.width; cutEdge.height = shapes.height;
+  const pen = cutEdge.getContext("2d");
+  pen.drawImage(shapes, 0, 0);
+  pen.globalCompositeOperation = "source-in";
+  pen.fillStyle = INK;
+  pen.fillRect(0, 0, cutEdge.width, cutEdge.height);
+  draw();
+};
 sheet.src = "art/items.png";
+shapes.src = "art/shapes.png";
 
 let pieces = [];
 let broken = [];                       // smashed hold squares, as [column, row] pairs
@@ -52,15 +65,17 @@ let pickedUp = [];                     // the "pickups" already found on this vo
 let wellFed = false;                   // true if the last meal was cooked, which lifts everyone's mood
 let queasy = false;                    // true if the last meal had raw food in it, which makes everyone unhappy
 let merryUntil = -1;                   // everyone is happy until the end of this stop, thanks to Grog
+let restedUntil = -1;                  // resting at anchor lifts everyone's mood until the end of this stop
 let lessThirsty = false;               // true if they have drunk Grog since the last stop, so the next one needs less Water
 let relicsFound = [];                  // the names of every Relic that has turned up on this voyage
 let powers = [];                       // the names of the Relics left on an altar, whose powers now last
 let hold = HOLD;                       // the shape of the hold now
 let warned = false;                    // true once told you are sailing off without supplies
 let drag = null;                       // the item being dragged, if any
+let held = null;                       // the item being pressed, which shows its box
 
 function reset() {
-  drag = null;
+  drag = held = null;
   broken = [];
   leakAge = {};
   pieces = [];
@@ -82,7 +97,7 @@ function reset() {
   powers = [];
   hold = HOLD;
   wellFed = queasy = lessThirsty = false;
-  merryUntil = -1;
+  merryUntil = restedUntil = -1;
   points = { danger: 0, chests: 0, recruits: 0 };
   thisRun = null;
   phase = "crew";
@@ -144,11 +159,12 @@ function foundName(name) {
 }
 
 // The name, colour and description of an item you already have.
-function looksOf({ item, quality, cooked }) {
-  if (item.counts === "Relic") return RELIC_LOOK;
-  if (cooked) return { name: item.cooked, color: "#b5673a", picture: item.cookedPicture, text: `Hot from the Stove. Each square feeds the crew like ${COOKED_WORTH}, and eating it lifts everyone's mood until the next stop.` };
+function looksOf({ item, quality, cooked, brewing }) {
+  if (item.counts === "Relic") return { ...RELIC_LOOK, art: item.art };
+  if (brewing) return { name: "Brewing Hops", color: item.color, art: item.art, text: "Bubbling away. This will be Grog by the next stop, or once you have rested at anchor." };
+  if (cooked) return { name: item.cooked, color: "#b5673a", art: item.cookedArt, text: `Hot from the Stove. Each square feeds the crew like ${COOKED_WORTH}, and eating it lifts everyone's mood until the next stop.` };
   const version = item.qualities ? item.qualities[quality] : item;
-  return { name: version.name, color: version.color, picture: version.picture, text: version === item ? item.text : `${item.text} ${version.text}`.trim() };
+  return { name: version.name, color: version.color, art: version.art, text: version === item ? item.text : `${item.text} ${version.text}`.trim() };
 }
 
 // The best version of an item in the hold: 0 for none, then 1, 2 or 3.
@@ -477,9 +493,14 @@ function foodSaving(person) {
   return (person.savesFood || 0) / (person.hurt ? 2 : 1);
 }
 
-// The crew eat and drink, if they can. Returns what to tell the player.
-function feedCrew() {
-  const needed = Object.fromEntries(SUPPLIES.map(name => [name, neededOf(name, stops)]));
+// How much of each supply a rest at anchor uses.
+function restNeeds() {
+  return Math.ceil(hungerAt(stops + 1) * REST.share);
+}
+
+// The crew eat and drink, if they can, and whatever is cooking or brewing is finished. Returns what to tell the player.
+function feedCrew(resting = false) {
+  const needed = Object.fromEntries(SUPPLIES.map(name => [name, resting ? restNeeds() : neededOf(name, stops)]));
   const missing = SUPPLIES.filter(name => supply(name) < needed[name]);
   // A cook can only stretch a meal if there is enough Food for one.
   const cook = needed.Food > 0 && supply("Food") >= needed.Food && crew.find(person => Math.random() * 100 < foodSaving(person));
@@ -487,8 +508,9 @@ function feedCrew() {
   SUPPLIES.filter(name => !(cook && name === "Food")).forEach(name => {
     for (let left = needed[name]; left > 0 && supply(name); left -= feeds(eaten[eaten.length - 1])) eaten.push(consume(name));
   });
-  SUPPLIES.forEach(name => { missed[name] = missing.includes(name) ? missed[name] + 1 : 0; });
-  lessThirsty = false;
+  // A smaller meal at anchor doesn't make up for the stops without enough.
+  SUPPLIES.forEach(name => { missed[name] = missing.includes(name) ? missed[name] + 1 : resting ? missed[name] : 0; });
+  if (!resting) lessThirsty = false;
   if (!cook) wellFed = eaten.some(piece => piece.cooked);     // a meal from scraps doesn't spoil the mood
 
   queasy = eaten.some(piece => piece.item.raw && !piece.cooked);
@@ -496,11 +518,14 @@ function feedCrew() {
   // Raw food that spent this stop beside the Stove is ready for the next meal.
   const ready = pieces.filter(p => p.item.raw && !p.cooked && !p.trader && besideStove(p));
   ready.forEach(p => { p.cooked = true; });
+  const brewed = pieces.filter(p => p.brewing && p.col !== null);
+  brewed.forEach(p => { p.item = ITEMS.find(item => item.name === "Grog"); p.brewing = false; });
   return (cook ? `${cook.name} makes a meal from scraps, so no Food is used. ` : "") +
     (missing.length ? `The crew went short of ${missing.join(" and ")}. ` : "") +
     (!cook && wellFed ? "A cooked meal lifts everyone's mood. " : "") +
     (queasy ? "Eating raw food has made everyone unhappy. " : "") +
-    (ready.length ? `The Stove has made ${names(ready)}. ` : "");
+    (ready.length ? `The Stove has made ${names(ready)}. ` : "") +
+    (brewed.length ? "The Grog is ready. " : "");
 }
 
 // Who can open a Chest right now, if anyone.
@@ -531,17 +556,21 @@ function openChest() {
   draw();
 }
 
+function hopsToBrew() {
+  return pieces.find(p => p.item.name === "Hops" && p.col !== null && !p.trader && !p.brewing);
+}
+
 function canBrew() {
-  return ["choose", "stow"].includes(phase) && aboard("Cask") && aboard("Hops") && supply("Water") >= BREW_WATER;
+  return ["choose", "stow"].includes(phase) && aboard("Cask") && hopsToBrew() && supply("Water") >= BREW_WATER;
 }
 
 // Turn some Hops into Grog, right where they are in the hold.
 function brewGrog() {
   if (!canBrew()) return;
   for (let i = 0; i < BREW_WATER; i++) consume("Water");
-  const piece = pieces.find(p => p.item.name === "Hops" && p.col !== null && !p.trader);
-  piece.item = ITEMS.find(item => item.name === "Grog");
-  say(`The Cask bubbles, and the Hops become Grog. It took ${BREW_WATER} squares of Water.`);
+  hopsToBrew().brewing = true;
+  document.getElementById("choices").shown = null;     // there is less Water now
+  say(`The Hops go into the Cask with ${BREW_WATER} squares of Water. The Grog will be ready by the next stop, or once you have rested.`);
   draw();
 }
 
@@ -561,13 +590,13 @@ function drinkGrog() {
 }
 
 // Mood depends on whether the item they like is in the hold, and whether they are hurt. Nobody is
-// happy after eating raw food, a cooked meal lifts everyone by one step, and Grog beats everything else.
+// happy after eating raw food, a cooked meal or a rest lifts everyone by one step, and Grog beats everything else.
 function moodOf(person) {
   if (stops <= merryUntil) return "Happy";
   const worst = hasPower("Black Pearl") ? "Content" : "Unhappy";
   if (queasy || person.gloomyUntil >= stops) return worst;
   const pleased = aboard(person.likes);
-  const good = (pleased ? 1 : 0) + (person.hurt ? 0 : 1) + (wellFed ? 1 : 0);
+  const good = (pleased ? 1 : 0) + (person.hurt ? 0 : 1) + (wellFed ? 1 : 0) + (stops <= restedUntil ? 1 : 0);
   return good >= 2 ? "Happy" : good ? "Content" : worst;
 }
 
@@ -1068,7 +1097,7 @@ function sufferCurse() {
 // Offer two new places, or end the run if the ship has sunk or the crew have starved.
 // Returns what to tell the player.
 function nextLeg(justVisited) {
-  drag = null;
+  drag = held = null;
   warned = false;
   adrift = [];
   let rescue = "";
@@ -1187,8 +1216,24 @@ function pickOutcome(event) {
   return event.outcomes.find(o => (roll -= chanceOf(event, o)) < 0);
 }
 
+// Stay where you are for a while. The leaks get worse and the crew eat a little, but it isn't a stop: nothing happens, there
+// are no points for it, and the same places are still on offer afterwards.
+function rest() {
+  if (phase !== "choose") return;
+  const news = worsenLeaks() + feedCrew(true);
+  crew.forEach(person => {
+    person.hurt = Math.max(0, person.hurt - REST.heals);
+    person.gloomyUntil = -1;
+  });
+  restedUntil = stops + 1;
+  keptOffers = offers;
+  document.getElementById("choices").shown = null;
+  say(`You drop anchor for a while. ${news}${queasy ? "" : "The rest does everyone good. "}${nextLeg()}`);
+  draw();
+}
+
 function visit(event) {
-  drag = null;
+  drag = held = null;
   if (event === threat) {
     threatsFrom = stops + 1 + THREAT_REST;     // this stop hasn't been counted yet
     threat = null;
@@ -1342,14 +1387,15 @@ function drawChoices() {
   const picking = phase === "crew";
   box.hidden = !picking && phase !== "choose";
   if (box.hidden) { box.shown = null; return; }     // make the cards again next time, as cargo may have changed
-  // The way to the next area is a third choice, below the other two.
+  // The way to the next area is a third choice, below the other two. Resting is always there, at the bottom.
   const next = picking ? null : nextArea();
   box.className = picking ? "crew" : next ? "three" : "";
   const shown = picking ? CREW : offers;
-  if (box.shown !== shown || box.next !== next) {
+  if (box.shown !== shown || box.next !== next || box.holes !== broken.length) {
     box.shown = shown;
     box.next = next;
-    box.replaceChildren(...shown.map(picking ? crewCard : eventCard), ...(next ? [areaCard(next)] : []));
+    box.holes = broken.length;
+    box.replaceChildren(...shown.map(picking ? crewCard : eventCard), ...(next ? [areaCard(next)] : []), ...(picking ? [] : [restCard()]));
   }
   if (picking) CREW.forEach((person, i) => box.children[i].setAttribute("aria-pressed", crew.includes(person)));
 }
@@ -1685,11 +1731,30 @@ function crewCard(person) {
   return card(person.name, person.text, [`Happy with: ${person.likes}`, abilityOf(person)].filter(Boolean).join(". "), () => toggleCrew(person));
 }
 
+// The small picture in the corner of a card that says what kind of place it is, with a word or two under it.
+function symbolOf(number, tag) {
+  const box = Object.assign(document.createElement("span"), { className: "symbol" });
+  const picture = box.appendChild(document.createElement("i"));
+  picture.style.setProperty("--across", number % 8);
+  picture.style.setProperty("--down", Math.floor(number / 8));
+  box.append(tag);
+  return box;
+}
+
+function restCard() {
+  const button = card("Drop anchor and rest", `Uses ${restNeeds()} Food and ${restNeeds()} Water. Time to heal, cook and brew.` + (broken.length ? " Leaks get worse." : ""), "", rest);
+  button.className = "rest";
+  button.append(symbolOf(REST_SYMBOL, ""));
+  return button;
+}
+
 // The way to the next area. It can't be clicked until everything it needs is aboard.
 function areaCard(next) {
   const missing = missingFor(next);
   const button = card(`Sail into ${next.name.toLowerCase()}`, next.text,
     missing.length ? `Locked: you need a ${missing.join(" and a ")} aboard` : "The way is open", travel);
+  button.className = "area";
+  button.append(symbolOf(AREA_SYMBOL, "Next area"));
   button.disabled = missing.length > 0;
   return button;
 }
@@ -1720,6 +1785,7 @@ function eventCard(event) {
   const trouble = levelOf("Lamp") >= 3 && event.outcomes && event.roll !== undefined && pickOutcome(event).damage;
   const button = card(titleOf(event), event.text, [event.threat ? "It will wait here until you face it" : "", trouble ? "The Beacon Lamp dims. Trouble waits here" : "", danger, spyglass >= 2 ? mightHold(event) : ""]
     .filter(Boolean).join(". "), () => visit(event));
+  if (event.tag) button.append(symbolOf(event.symbol, event.tag));
   button.classList.toggle("threat", Boolean(event.threat));
   return button;
 }
@@ -1824,17 +1890,30 @@ function drawSails() {
   for (let i = 0; i < 9; i++) block(505 + i * 12.5, HOLD_Y - 5 - i * 5, 15, 7.5, i < 8 ? "#8d5f3a" : INK);     // the bowsprit
 }
 
+// An item is a picture that fills its squares. The box around it only shows while you are holding it.
 function drawPiece(p) {
-  const [x, y] = position(p);
-  const list = cells(p.shape);
+  const [x, y] = position(p).map(Math.round), list = cells(p.shape), ready = shapes.complete && shapes.naturalWidth > 0;
+  if (p === held || !ready) drawBox(list, x, y, looksOf(p).color);
+  if (!ready) return;
+  const [left, top] = looksOf(p).art, edge = CELL / ART;
+  const has = (shape, c, r) => shape[r]?.[c] === "#", gone = (c, r) => has(p.item.shape, c, r) && !has(p.shape, c, r);
+  ctx.imageSmoothingEnabled = false;
   list.forEach(([c, r]) => {
-    ctx.fillStyle = looksOf(p).color;
-    ctx.fillRect(x + c * CELL, y + r * CELL, CELL, CELL);
+    const l = x + c * CELL, t = y + r * CELL, u = (left + c) * ART, v = (top + r) * ART;
+    ctx.drawImage(shapes, u, v, ART, ART, l, t, CELL, CELL);
+    // A clean edge where a square has been used up.
+    if (gone(c + 1, r)) ctx.drawImage(cutEdge, u + ART - 1, v, 1, ART, l + CELL - edge, t, edge, CELL);
+    if (gone(c, r + 1)) ctx.drawImage(cutEdge, u, v + ART - 1, ART, 1, l, t + CELL - edge, CELL, edge);
   });
-  // Light catches the top and left edges, and the others are in shadow.
+}
+
+// The shape of an item, as a coloured box. Light catches the top and left edges, and the others are in shadow.
+function drawBox(list, x, y, color) {
   const has = (a, b) => list.some(([i, j]) => i === a && j === b);
   list.forEach(([c, r]) => {
     const l = x + c * CELL, t = y + r * CELL;
+    ctx.fillStyle = color;
+    ctx.fillRect(l, t, CELL, CELL);
     ctx.fillStyle = "rgba(255, 255, 255, 0.4)";
     if (!has(c, r - 1)) ctx.fillRect(l, t, CELL, 6);
     if (!has(c - 1, r)) ctx.fillRect(l, t, 6, CELL);
@@ -1843,64 +1922,12 @@ function drawPiece(p) {
     if (!has(c + 1, r)) ctx.fillRect(l + CELL - 6, t, 6, CELL);
   });
   outline(list, x, y, 4, "#101a1d");
-  drawFace(p);
 }
 
 // Draw one picture from the sheet, with its middle at x, y.
 function drawPicture(number, x, y, size) {
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(sheet, number % 8 * PICTURE, Math.floor(number / 8) * PICTURE, PICTURE, PICTURE, x - size / 2, y - size / 2, size, size);
-}
-
-// The longest row of squares without a gap, leaving out any that are taken.
-function longestRun(shape, taken = []) {
-  let best = { len: 0 };
-  shape.forEach((line, r) => {
-    const open = [...line].map((ch, c) => taken.some(([a, b]) => a === c && b === r) ? "." : ch).join("");
-    for (const run of open.matchAll(/#+/g)) if (run[0].length > best.len) best = { len: run[0].length, r, c: run.index };
-  });
-  return best;
-}
-
-// Where an item's picture and name go, counted in squares. The picture is big if the shape has a block of
-// 2 by 2 squares, and the name goes beside it if there are two squares in a row left over.
-function layoutOf(shape) {
-  const has = ([c, r]) => shape[r]?.[c] === "#";
-  const block = ([c, r]) => [[c, r], [c + 1, r], [c, r + 1], [c + 1, r + 1]];
-  const all = cells(shape), blocks = all.map(block).filter(squares => squares.every(has));
-  const spots = (blocks.length ? blocks : all.map(square => [square])).map(squares => ({ squares, name: longestRun(shape, squares) }));
-  const best = spots.reduce((a, b) => b.name.len > a.name.len ? b : a);
-  const width = shape[0].length, height = shape.length, half = blocks.length ? 1 : 0.5;
-  const alone = best.name.len < 2;
-  const middle = alone && all.length === width * height ? [width / 2, height / 2] : [best.squares[0][0] + half, best.squares[0][1] + half];
-  return { middle, big: blocks.length > 0, name: alone ? null : best.name };
-}
-
-// An item's picture and name. Until the pictures have loaded there is only the name.
-function drawFace(p) {
-  const [x, y] = position(p), { name, picture } = looksOf(p);
-  const ready = sheet.complete && sheet.naturalWidth > 0;
-  const layout = ready ? layoutOf(p.shape) : { name: longestRun(p.shape) };
-  if (ready) drawPicture(picture, x + layout.middle[0] * CELL, y + layout.middle[1] * CELL, PICTURE * (layout.big ? PIXEL : 1.25));
-  if (layout.name) drawLabel(name, x, y, layout.name);
-}
-
-// Some words in the middle of a row of squares.
-function drawLabel(name, x, y, best) {
-  ctx.fillStyle = "#101a1d";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  const fitted = (lines, most) => {
-    let size = most;
-    do { ctx.font = `bold ${size--}px ${FONT}`; }
-    while (size > 8 && lines.some(line => ctx.measureText(line).width > best.len * CELL - 8));
-    return size + 1;
-  };
-  // Long names go on two lines if they would be too small on one.
-  let lines = [name];
-  if (fitted(lines, 22) < 17 && name.includes(" ")) lines = [name.slice(0, name.lastIndexOf(" ")), name.slice(name.lastIndexOf(" ") + 1)];
-  const size = fitted(lines, lines.length > 1 ? 19 : 22);
-  lines.forEach((line, i) => ctx.fillText(line, x + (best.c + best.len / 2) * CELL, y + (best.r + 0.5) * CELL + (i - (lines.length - 1) / 2) * (size - 3)));
 }
 
 function draw() {
@@ -1954,7 +1981,11 @@ function draw() {
 
   pieces.forEach(p => { if (!drag || p !== drag.piece) drawPiece(p); });
   flooded.forEach(([c, r]) => drawWater(HOLD_X + c * CELL, HOLD_Y + r * CELL));
-  if (flooded.length) pieces.forEach(p => { if (p.col !== null && (!drag || p !== drag.piece)) drawFace(p); });   // keep them easy to see
+  if (flooded.length) {                 // show the cargo through the water, so it is easy to see
+    ctx.globalAlpha = 0.5;
+    pieces.forEach(p => { if (p.col !== null && p !== held) drawPiece(p); });
+    ctx.globalAlpha = 1;
+  }
 
   if (drag) {
     // Yellow squares will be repaired. Green means it fits here, red means it doesn't.
@@ -2001,10 +2032,14 @@ canvas.addEventListener("pointerdown", e => {
   if (!piece) return;
   if (isFixed(piece)) {
     say(`The ${looksOf(piece).name} is fixed in place now you have sailed.`);
+    held = piece;
+    canvas.setPointerCapture(e.pointerId);
+    draw();
     showTip(piece);
     return;
   }
   const [px, py] = position(piece);
+  held = piece;
   drag = { piece, x, y, gx: x - px, gy: y - py, startX: x, startY: y };
   canvas.setPointerCapture(e.pointerId);
   draw();
@@ -2022,11 +2057,16 @@ canvas.addEventListener("pointermove", e => {
 canvas.addEventListener("pointerleave", () => showTip(null));
 
 canvas.addEventListener("pointerup", () => {
-  if (!drag) return;
+  const fixed = held;
+  held = null;
+  if (!drag) {
+    if (fixed) { draw(); showTip(fixed); }     // put its box away
+    return;
+  }
   const { piece } = drag;
   // A tap without dragging shows what the item is, as there is no hovering on a phone.
   if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < 8) {
-    drag = null;
+    drag = held = null;
     draw();
     showTip(piece);
     return;
@@ -2040,13 +2080,13 @@ canvas.addEventListener("pointerup", () => {
   } else if (phase !== "choose" && piece.col !== null && drag.x > DOCK_X - CELL / 2) {
     unstow(piece);                       // back to the cargo area
   }                                      // anywhere else: it returns to where it was
-  drag = null;
+  drag = held = null;
   draw();
 });
 
 canvas.addEventListener("pointercancel", () => {
-  if (!drag) return;
-  drag = null;
+  if (!held) return;
+  drag = held = null;
   draw();
 });
 

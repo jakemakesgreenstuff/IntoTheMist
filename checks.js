@@ -222,6 +222,21 @@ function checkData() {
     const looks = [RELIC_LOOK, ...ITEMS.filter(item => item.counts !== "Relic").flatMap(item => item.qualities || (item.cooked ? [item, { name: item.cooked, picture: item.cookedPicture }] : [item]))];
     return noneOf(looks.filter(({ picture }) => !(picture >= 0 && picture < 64) || looks.filter(other => other.picture === picture).length > 1).map(({ name }) => name));
   });
+  check("Every item has art of its own in the hold, one piece of it for each square", () => {
+    const used = {}, all = ITEMS.flatMap(item => [...(item.qualities || [item]), ...(item.cooked ? [{ name: item.cooked, art: item.cookedArt }] : [])].map(({ name, art }) => ({ name, art, shape: item.shape })));
+    return noneOf(all.filter(({ name, art, shape }) => !art || cells(shape).some(([c, r]) => {
+      const spot = [art[0] + c, art[1] + r];
+      if (used[spot] || !(spot[0] >= 0 && spot[0] < 16 && spot[1] >= 0 && spot[1] < 18)) return true;
+      used[spot] = name;
+    })).map(({ name }) => name));
+  });
+  check("Using an item up takes one square off it at a time, and never moves the rest", () => noneOf(ITEMS.filter(({ shape }) => {
+    for (let left = cells(shape); left.length; left = left.slice(0, -1)) {
+      if (cells(shape).join(" ") !== left.join(" ")) return true;
+      shape = shrink(shape);
+    }
+    return shape.length > 0;
+  }).map(item => item.name)));
   check("Every kind of Food has a shape that no other item has", () => noneOf(FOODS.filter(({ shape }) =>
     ITEMS.filter(item => item.shape.join() === shape.join()).length > 1).map(food => food.name)));
   check("Grog is the same shape as Hops, because it takes their place in the hold", () =>
@@ -524,7 +539,7 @@ function checkCrew() {
   check("Raw food is eaten last, and makes everyone unhappy until the next stop", () => {
     sailWith();
     crew.forEach(person => { person.likes = "Water"; });
-    carry("Raw Pork");
+    carry("Raw Pork", "Water");     // enough Water that nobody goes thirsty
     const pork = pieces.find(p => p.item.name === "Raw Pork"), size = squaresIn(pork);
     if (supply("Food") !== size + squaresIn(pieces.find(p => isNamed(p, "Food")))) return "it should count as Food";
     visit(quietStop);
@@ -565,8 +580,50 @@ function checkCrew() {
     const before = supply("Water");
     if (!button()) return "there was no way to brew it";
     press("brew");
-    return supply("Water") === before - BREW_WATER && !aboard("Hops") && aboard("Grog") && aboard("Cask") && holdIsLegal() && !button();
+    if (supply("Water") !== before - BREW_WATER || aboard("Grog") || button()) return "it should use the Water, then take time";
+    visit(quietStop);
+    return !aboard("Hops") && aboard("Grog") && aboard("Cask") && holdIsLegal() && !button() || "it should be ready by the next stop";
   });
+  check("Dropping anchor uses less Food and Water, and isn't a stop", () => {
+    sailWith();
+    draw();
+    const was = [...offers], before = SUPPLIES.map(supply), points = score();
+    document.querySelector("#choices button.rest").click();
+    if (SUPPLIES.some((name, i) => supply(name) !== before[i] - hungerAt(1) * REST.share)) return "it used the wrong amount";
+    if (stops || score() !== points) return "it should not count as a stop";
+    return phase === "choose" && offers.every((offer, i) => offer === was[i]) && offers.length === 2 || "the same places should still be on offer";
+  });
+  check("Dropping anchor heals and cheers up the crew, and gives cooking and brewing time", () => {
+    sailWith("Cask", "Hops", "Raw Chicken", "Water");
+    const chicken = pieces.find(p => p.item.raw), next = besideStove;
+    brewGrog();
+    crew[0].hurt = 3;
+    crew[1].gloomyUntil = stops + 1;
+    besideStove = piece => piece === chicken;
+    try { rest(); } finally { besideStove = next; }
+    if (crew[0].hurt !== 3 - REST.heals) return "it should help the hurt";
+    if (moodOf(crew[0]) !== "Content" || moodOf(crew[1]) !== "Happy") return "it should cheer everyone up";
+    if (!chicken.cooked || !aboard("Grog") || aboard("Hops")) return "the Stove and the Cask should finish";
+    pieces = pieces.filter(p => p !== chicken);     // a cooked meal would cheer them up too
+    visit(quietStop);
+    if (moodOf(crew[1]) !== "Happy") return "it should last until the end of the next stop";
+    visit(quietStop);
+    return moodOf(crew[1]) !== "Happy" || "it should wear off";
+  });
+  check("Dropping anchor doesn't stop leaks, or make up for stops without Food", () => {
+    sailWith();
+    broken = [[5, 5]];
+    leakAge = {};
+    missed.Food = 2;
+    rest();
+    if (leakAge[[5, 5]] !== 1) return "the leak should get worse";
+    if (missed.Food !== 2) return "a small meal should not start the count again";
+    remove("Food");
+    rest();
+    return missed.Food === 3 || "resting without Food should count against them";
+  });
+  check("Every kind of stop has a short tag and a symbol of its own", () => noneOf(EVENTS.filter(event =>
+    !event.tag || event.tag.length > 14 || !(event.symbol >= 0) || [AREA_SYMBOL, REST_SYMBOL].includes(event.symbol) || EVENTS.some(other => other !== event && (other.symbol === event.symbol || other.tag === event.tag))).map(event => event.name)));
   check("Grog cheers everyone up until the end of the next stop, which needs less Water", () => {
     sailWith("Grog", "Grog");
     crew[0].hurt = 3;
@@ -864,7 +921,7 @@ function checkScore() {
 
 function checkAreas() {
   section = "Areas";
-  const gate = () => { draw(); return document.querySelectorAll("#choices button")[2] || null; };
+  const gate = () => { draw(); return document.querySelector("#choices button.area"); };
   const goTo = number => { area = number; areaStops = 0; };
   AREAS.slice(1).forEach((next, i) => check(`The way into ${next.name.toLowerCase()} appears on time, and is locked until you have what it needs`, () => {
     for (let have = 0; have <= next.needs.length; have++) {
