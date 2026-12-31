@@ -272,7 +272,11 @@ const SCORE = {
 };
 const BEST_RUNS = 10;  // how many voyages the leaderboard keeps
 
-// Voyages played by Claude, for you to beat. They are always in the running for the leaderboard.
+// The online leaderboard only shows voyages from the same season. Add 1 to this after a change that makes the old scores unfair,
+// and everyone starts again with an empty one. The old scores are kept in the database.
+const SEASON = 1;
+
+// Voyages played by Claude, for you to beat. They are always in the running for the leaderboard kept in your browser.
 const RIVALS = [
   { score: 14560, stops: 27, crew: "Claude: Marlow, Pip, Wren", ending: "Sank in the deep mist" },
   { score: 11680, stops: 22, crew: "Claude: Pip, Sable, Quill", ending: "Sank in the deep mist" },

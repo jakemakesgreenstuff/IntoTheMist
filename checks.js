@@ -1031,6 +1031,7 @@ function checkScore() {
       points.danger = 1000 + (i * 7 % 13) * 100;
       endVoyage("Test");
     }
+    boardShown = "mine";
     draw();
     const shown = !document.getElementById("result").hidden && document.getElementById("result").textContent.includes(String(thisRun.score));
     const sorted = runs.every((run, i) => !i || runs[i - 1].score >= run.score);
@@ -1040,6 +1041,111 @@ function checkScore() {
     runs = [];
     return shown && sorted && listed && count === BEST_RUNS && best === Math.round(2200 * multiplier());
   });
+}
+
+// An answer that comes straight away, so that a check doesn't have to wait for it.
+function answered(value, bad = false) {
+  return { then(good, fail) {
+    if (bad && !fail) return answered(value, true);
+    try {
+      const next = (bad ? fail : good)(value);
+      return next && next.then ? next : answered(next);
+    } catch (error) { return answered(error, true); }
+  } };
+}
+
+function checkOnline() {
+  section = "The leaderboard for all players";
+  const real = window.online, realFetch = window.fetch, result = document.getElementById("result"), best = document.getElementById("best");
+  const row = (id, score, name = `Player ${id}`) => ({ id, name, score, stops: 5, crew: "Pip", ending: "Sank in the mist" });
+  const startAfresh = pretend => {
+    window.online = pretend;
+    everyone = { rows: null, at: 0, failed: false };
+    boardShown = "everyone";
+    nameParts = null;
+    reset();
+  };
+  const finish = () => { sailWith(); points.danger = 500; endVoyage("Sank"); draw(); };
+  const type = name => { result.querySelector("input").value = name; result.querySelector("form").onsubmit({ preventDefault() {} }); };
+  const tidy = run => { try { return run(); } finally { window.online = real; window.fetch = realFetch; everyone = { rows: null, at: 0, failed: false }; nameParts = null; runs = []; reset(); } };
+  check("A voyage can be posted once, under a name, and is picked out in the list", () => tidy(() => {
+    const sent = [];
+    let rows = [row(1, 900000), row(2, 800000)];
+    startAfresh({ best: () => answered(rows), post: (name, run) => { sent.push([name, run]); rows = [...rows, { ...run, name, id: 3 }]; return answered({ id: 3, place: 3 }); } });
+    if (!best.textContent.includes("Player 1") || best.querySelectorAll("tr").length !== 2) return "the list should be there before setting off";
+    finish();
+    if (!result.querySelector("form") || !result.textContent.includes("Player 1")) return "there should be a box for a name, and the list";
+    type("   ");
+    if (sent.length || !result.textContent.includes("Type a name")) return "it should ask for a name";
+    type("  Captain   Test ");
+    if (sent.length !== 1 || sent[0][0] !== "Captain Test" || sent[0][1] !== thisRun) return `sent ${JSON.stringify(sent)}`;
+    if (result.querySelector("form") || !result.textContent.includes("number 3 of all players")) return "it should say how it went";
+    if (!result.querySelector(".now")?.textContent.includes("Captain Test")) return "the row should stand out";
+    postScore("Again");
+    return sent.length === 1 || "it was posted twice";
+  }));
+  check("A voyage too low for the list still gets a row with its place", () => tidy(() => {
+    startAfresh({ best: () => answered([1, 2, 3, 4, 5, 6].map(id => row(id, 900000))), post: () => answered({ id: 99, place: 42 }) });
+    finish();
+    type("Low");
+    const rows = [...result.querySelectorAll("table")].pop().rows;
+    return rows.length === 6 && rows[5].className === "now" && rows[5].textContent.startsWith("42.Low") || "it is missing";
+  }));
+  check("If a name is refused or nothing gets through, the player is told, keeps their name and can try again", () => tidy(() => {
+    let answer = answered(Object.assign(new Error("Please pick a different name."), { forPlayer: true }), true);
+    startAfresh({ best: () => answered([]), post: () => answer });
+    if (!best.textContent.includes("Nobody has posted")) return "an empty list should say so";
+    finish();
+    type("Rude");
+    if (!result.textContent.includes("pick a different name") || result.querySelector("input").value !== "Rude") return "it should say why";
+    answer = answered(new Error("secret details"), true);
+    type("Fine");
+    if (!result.textContent.includes("get through") || result.textContent.includes("secret")) return "it should say it didn't get through";
+    answer = answered({ id: 1, place: 1 });
+    type("Fine");
+    return result.textContent.includes("Posted!") || "it should work the second time";
+  }));
+  check("Without the internet, the leaderboard from this browser is shown instead", () => tidy(() => {
+    startAfresh({ best: () => answered(new Error("offline"), true), post: () => answered(new Error("offline"), true) });
+    finish();
+    if (!result.textContent.includes("can't be reached") || !result.querySelector(".now")) return "it should fall back";
+    startAfresh(undefined);
+    finish();
+    return !result.querySelector("form") && !result.querySelector(".tabs") && Boolean(result.querySelector(".now")) || "the game should work without online.js";
+  }));
+  check("Either leaderboard can be picked, and typing isn't interrupted when a list arrives", () => tidy(() => {
+    let arrive;
+    startAfresh({ best: () => ({ then: good => { arrive = good; } }) });
+    finish();
+    if (!result.textContent.includes("Fetching")) return "it should say it is fetching";
+    const box = result.querySelector("input");
+    box.value = "Half a na";
+    box.focus();
+    draw();
+    if (!result.contains(box)) return "the box went away when the game was drawn again";
+    arrive([row(1, 900000, "<b>Bold</b>")]);
+    if (result.querySelector("input") !== box || box.value !== "Half a na" || document.activeElement !== box) return "what was typed got lost";
+    if (result.querySelector("b") || !result.textContent.includes("<b>Bold</b>")) return "a name should only ever be shown as plain words";
+    result.querySelectorAll(".tabs button")[1].onclick();
+    return !result.textContent.includes("Bold") && Boolean(result.querySelector(".now")) || "the other list should show";
+  }));
+  check("What is sent to the database is what it expects, and its answers are understood", () => tidy(() => {
+    const asked = [];
+    let reply = [200, []];
+    window.fetch = (url, options) => { asked.push([url, options]); return answered({ ok: reply[0] === 200, json: () => answered(reply[1]) }); };
+    let got, wrong;
+    real.best(10).then(rows => { got = rows; });
+    if (got !== reply[1] || !asked[0][0].startsWith("https://") || !asked[0][0].endsWith(`&season=eq.${SEASON}&order=score.desc,id&limit=10`) || asked[0][1].method !== "GET" || !asked[0][1].headers.apikey.startsWith("sb_publishable_")) return "the list is asked for wrongly";
+    reply = [400, { code: "P0001", message: "Please pick a different name." }];
+    real.post("Test", { score: 5, stops: 1, crew: "Pip", ending: "Sank" }).then(() => {}, error => { wrong = error; });
+    if (asked[1][1].method !== "POST" || !asked[1][0].endsWith("/rpc/post_score") || asked[1][1].body !== JSON.stringify({ p_name: "Test", p_score: 5, p_stops: 1, p_crew: "Pip", p_ending: "Sank", p_season: SEASON })) return "the voyage is sent wrongly";
+    if (!wrong || !wrong.forPlayer || !wrong.message.includes("different name")) return "a refusal should reach the player";
+    reply = [500, { code: "XX000", message: "Oops" }];
+    real.post("Test", {}).then(() => {}, error => { wrong = error; });
+    return !wrong.forPlayer || "other problems should stay hidden";
+  }));
+  check("Every crew name and ending is one the database will take", () =>
+    noneOf([...CREW.map(person => person.name).filter(name => !/^[A-Za-z]+$/.test(name)), ...AREAS.map(place => place.name).filter(name => !/^[A-Za-z ]{1,30}$/.test(name))]));
 }
 
 function checkAreas() {
@@ -2473,6 +2579,9 @@ function checkVoyages() {
     for (let i = 0; i < 60; i++) {
       const answer = playVoyage(careful);
       if (answer !== true) return answer;
+      // These are the limits in leaderboard-setup.sql.
+      const { score, stops, crew, ending } = thisRun;
+      if (stops > 500 || score < 0 || score > (stops + 1) * 400 * (1 + 0.4 * stops) || !/^[A-Za-z, ]{1,100}$/.test(crew) || !/^[A-Za-z ]{1,80}$/.test(ending)) return `the online leaderboard would refuse ${JSON.stringify(thisRun)}`;
     }
     return true;
   };
@@ -2492,7 +2601,7 @@ function runChecks() {
   canvas.setPointerCapture = () => {};   // the real one only works for a real mouse
   checkData();
   if (results.some(result => result.problem)) return "The game's rules weren't checked, because the lists need fixing first.";
-  [checkHold, checkDamage, checkCrew, checkAbilities, checkRecruits, checkScore, checkAreas, checkStrangeThings, checkRelics, checkSailing, checkAdrift, checkTrading, checkIslands, checkDives, checkBoxes, checkStorm, checkVoyages].forEach(run => run());
+  [checkHold, checkDamage, checkCrew, checkAbilities, checkRecruits, checkScore, checkOnline, checkAreas, checkStrangeThings, checkRelics, checkSailing, checkAdrift, checkTrading, checkIslands, checkDives, checkBoxes, checkStorm, checkVoyages].forEach(run => run());
   reset();
   return "";
 }

@@ -63,6 +63,9 @@ let shipSaved = false;                 // true once someone has saved the ship f
 let points = {};                       // points earned so far for each kind of risk
 let runs = [...loadRuns(), ...RIVALS.map(run => ({ ...run, rival: true }))].sort((a, b) => b.score - a.score).slice(0, BEST_RUNS);                 // the best voyages so far, best first
 let thisRun = null;                    // this voyage's place in the records, once it is over
+let everyone = { rows: null, at: 0, failed: false };     // the best voyages by all players, once they have been fetched
+let boardShown = "everyone";           // which leaderboard to show: "everyone" or "mine"
+let posting = null;                    // how far this voyage has got with being posted for everyone to see
 let pickedUp = [];                     // the "pickups" already found on this voyage
 let cheer = CHEER.start;               // how happy the crew are, from 0 to 100
 let cheerNews = [];                    // what has changed that since the last stop, as [why, amount] pairs
@@ -102,10 +105,11 @@ function reset() {
   cheer = CHEER.start;
   cheerNews = [];
   points = { danger: 0, chests: 0, recruits: 0 };
-  thisRun = null;
+  thisRun = posting = null;
   phase = "crew";
   say(`Choose ${CREW_SIZE} crew for the voyage.`);
   draw();
+  fetchBest();
 }
 
 // Add someone to the crew, or take them off again.
@@ -1397,6 +1401,46 @@ function endVoyage(ending) {
   thisRun = { score: score(), stops, crew: sailed.join(", "), ending: `${ending} in ${AREAS[area].name.toLowerCase()}` };
   runs = [...runs, thisRun].sort((a, b) => b.score - a.score).slice(0, BEST_RUNS);
   saveRuns();
+  posting = { state: "ask", problem: "" };
+  boardShown = "everyone";
+  fetchBest();
+}
+
+// Get the best voyages by all players, unless that was done in the last minute. online.js does the asking.
+let lastAsked = 0;
+function fetchBest(now = false) {
+  if (!window.online || !now && Date.now() - everyone.at < 60000) return;
+  const asked = ++lastAsked;           // if two are on their way, only the newest counts
+  everyone.at = Date.now();
+  online.best(BEST_RUNS).then(
+    rows => { if (asked === lastAsked) { Object.assign(everyone, { rows, failed: false }); drawScore(); } },
+    () => { if (asked === lastAsked) { Object.assign(everyone, { at: 0, failed: true }); drawScore(); } });
+}
+
+// Put this voyage on the leaderboard for all players, under the name they typed in.
+function postScore(typed) {
+  const name = typed.trim().replace(/\s+/g, " "), run = thisRun, mine = posting;
+  if (!window.online || !run || !["ask", "failed"].includes(mine.state)) return;
+  if (!name) { Object.assign(mine, { state: "failed", problem: "Type a name first." }); drawScore(); return; }
+  try { localStorage.setItem(NAME_KEY, name); } catch { /* they can type it again next time */ }
+  Object.assign(mine, { state: "sending", problem: "" });
+  drawScore();
+  online.post(name, run).then(
+    ({ id, place }) => {
+      Object.assign(mine, { state: "done", id, place, name });
+      if (posting === mine) boardShown = "everyone";
+      drawScore();
+      fetchBest(true);
+    },
+    error => {
+      Object.assign(mine, { state: "failed", problem: error.forPlayer ? error.message : "That didn't get through. Check your connection and try again." });
+      drawScore();
+    });
+}
+
+const NAME_KEY = "into-the-mist-name", NAME_LENGTH = 16;
+function savedName() {
+  try { return (localStorage.getItem(NAME_KEY) || "").slice(0, NAME_LENGTH); } catch { return ""; }
 }
 
 // ---------- TRADING ----------
@@ -1991,20 +2035,75 @@ function drawScore() {
   const result = document.getElementById("result");
   const best = document.getElementById("best");
   const times = `x${multiplier().toFixed(1)}`;
-  const runRow = (run, i) => [`${i + 1}.`, `${run.stops} stops`, run.ending, run.crew, run.score];
   line.hidden = phase === "crew";
   line.textContent = `Score: ${score()}   (${times})`;
   line.title = "The number in brackets multiplies your score. It grows the further you sail";
   result.hidden = phase !== "over";
-  best.hidden = phase !== "crew" || !runs.length;
-  if (!best.hidden) best.replaceChildren(heading("h2", "Best voyages"), table(runs.map(runRow)));
+  best.hidden = phase !== "crew" || !runs.length && !window.online;
+  if (!best.hidden) fill(best, [heading("h2", "Best voyages"), ...leaderboard(BEST_RUNS)]);
   if (!result.hidden) {
-    const place = runs.indexOf(thisRun);
-    result.replaceChildren(heading("h2", `Final score: ${thisRun.score}` + (place === 0 ? " (the best yet!)" : "")),
+    fill(result, [heading("h2", `Final score: ${thisRun.score}` + (runs[0] === thisRun ? " (your best yet!)" : "")),
       table([...scoreParts().filter(([, amount]) => amount), [`Distance: ${stops} stops`, times]]),
-      heading("h3", place === -1 ? "Best voyages" : `Best voyages (this one is number ${place + 1})`),
-      table(runs.slice(0, 5).map(runRow), place));
+      ...(window.online ? [posting.state === "done" ? heading("p", `Posted! ${posting.name} is number ${posting.place} of all players.`) : nameForm()] : []),
+      ...leaderboard(5)]);
   }
+}
+
+// Swap what is in a box, but only if it has changed, so that nobody loses their place while typing or scrolling.
+function fill(box, parts) {
+  const next = document.createElement("div");
+  next.append(...parts.map(part => part.cloneNode(true)));
+  if (box.shown === next.innerHTML) return;
+  box.shown = next.innerHTML;
+  const typing = parts.find(part => part.contains(document.activeElement)) && document.activeElement;
+  box.replaceChildren(...parts);
+  if (typing) typing.focus();
+}
+
+// A leaderboard, best first: the one for all players, or the one kept in this browser. Without online.js there is only the second.
+function leaderboard(most) {
+  const mineRow = (run, i) => [`${i + 1}.`, `${run.stops} stops`, run.ending, run.crew, run.score];
+  const row = (run, place) => [`${place}.`, run.name, `${run.stops} stops`, run.score];
+  const { rows, failed } = everyone, useMine = !window.online || boardShown === "mine" || failed && !rows;
+  const parts = [];
+  if (window.online) {
+    const tabs = Object.assign(document.createElement("div"), { className: "tabs" });
+    [["everyone", "All players"], ["mine", "This browser"]].forEach(([which, words]) => {
+      const tab = Object.assign(document.createElement("button"), { textContent: words, onclick: () => { boardShown = which; fetchBest(); drawScore(); } });
+      tab.setAttribute("aria-pressed", boardShown === which);
+      tabs.append(tab);
+    });
+    parts.push(tabs);
+  } else if (phase === "over") parts.push(heading("h3", "Best voyages"));
+  if (useMine) {
+    if (boardShown === "everyone" && window.online) parts.push(heading("p", "The leaderboard for all players can't be reached just now. These are the ones from this browser."));
+    return [...parts, table(runs.slice(0, most).map(mineRow), runs.indexOf(thisRun))];
+  }
+  if (!rows) return [...parts, heading("p", "Fetching the best voyages...")];
+  if (!rows.length) return [...parts, heading("p", "Nobody has posted a voyage yet. Yours could be the first.")];
+  const list = rows.slice(0, most).map((run, i) => row(run, i + 1));
+  const done = posting && posting.state === "done", at = done ? rows.slice(0, most).findIndex(run => run.id === posting.id) : -1;
+  // A voyage that isn't near the top still gets a row, underneath.
+  if (done && at === -1) list.push(row({ ...thisRun, name: posting.name }, posting.place));
+  return [...parts, Object.assign(table(list, done && at === -1 ? list.length - 1 : at), { id: "players" })];
+}
+
+// Somewhere to type a name and post the voyage. The same one is kept the whole time, so nothing typed gets lost.
+let nameParts = null;
+function nameForm() {
+  if (!nameParts) {
+    const box = Object.assign(document.createElement("input"), { type: "text", maxLength: NAME_LENGTH, value: savedName(), placeholder: "Your name", autocomplete: "off", spellcheck: false });
+    box.setAttribute("aria-label", "Your name");
+    nameParts = { form: document.createElement("form"), box, button: document.createElement("button"), note: document.createElement("p") };
+    nameParts.form.append(box, nameParts.button, nameParts.note);
+    nameParts.form.onsubmit = e => { e.preventDefault(); postScore(box.value); };
+  }
+  const { form, box, button, note } = nameParts, sending = posting.state === "sending";
+  box.readOnly = button.disabled = sending;
+  button.textContent = sending ? "Posting..." : "Post score";
+  note.textContent = posting.problem || "Put this voyage on the leaderboard. Everyone will see the name you type.";
+  note.className = posting.problem ? "low" : "";
+  return form;
 }
 
 function hexCentre([c, r]) {

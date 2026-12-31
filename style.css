@@ -165,7 +165,7 @@ details p { white-space: normal; margin: calc(10 * var(--u)) 0; }
 #result, #best { position: absolute; box-sizing: border-box; overflow-y: auto; padding: calc(10 * var(--u)) calc(18 * var(--u)); font-size: calc(20 * var(--u)); line-height: 1; background: rgba(20, 33, 43, 0.93); }
 .game #result, .game #best { border: calc(3 * var(--u)) solid var(--cream); }
 #result { background: var(--night); left: 53%; right: 0; top: 8%; max-height: 90%; }
-#best { left: 0; width: 50%; bottom: 1.5%; max-height: 72%; }
+#best { left: 0; width: 50%; bottom: 1.5%; max-height: 74%; }
 #result h2, #best h2 { margin: 0 0 calc(4 * var(--u)); font-size: calc(32 * var(--u)); color: var(--gold); }
 #result h3 { margin: calc(12 * var(--u)) 0 calc(4 * var(--u)); font-size: calc(26 * var(--u)); }
 #result table, #best table { width: 100%; border-collapse: collapse; }
@@ -173,6 +173,17 @@ details p { white-space: normal; margin: calc(10 * var(--u)) 0; }
 #best td:nth-child(2), #result td:nth-child(2) { white-space: nowrap; }
 #result td:last-child, #best td:last-child { text-align: right; padding-right: 0; }
 #result .now td { color: var(--gold); }
+#result p, #best p { margin: calc(6 * var(--u)) 0; }
+#result form { display: flex; flex-wrap: wrap; gap: calc(4 * var(--u)) calc(10 * var(--u)); margin-top: calc(12 * var(--u)); }
+#result input { flex: 1; min-width: 0; box-sizing: border-box; padding: calc(5 * var(--u)) calc(10 * var(--u)); font: calc(26 * var(--u)) / 1 var(--small); color: var(--ink); background: var(--cream); border: calc(3 * var(--u)) solid var(--gold); border-radius: 0; }
+#result form button { padding: calc(5 * var(--u)) calc(14 * var(--u)); font-size: calc(24 * var(--u)); line-height: 1; background: var(--gold); }
+#result form p { flex: 0 0 100%; margin: 0; }
+#result .low { color: var(--coral); }
+#players td { white-space: nowrap; } #players td:nth-child(2) { width: 60%; }
+#result, #best { scrollbar-width: thin; scrollbar-color: #45687a transparent; }
+.tabs { display: flex; gap: calc(8 * var(--u)); margin: calc(10 * var(--u)) 0 calc(4 * var(--u)); }
+.tabs button { padding: calc(4 * var(--u)) calc(12 * var(--u)); font-size: calc(21 * var(--u)); line-height: 1; color: var(--cream); background: #2f4a57; }
+.tabs button[aria-pressed="true"] { color: var(--ink); background: var(--paper); }
 
 /* The description shown when you hover over an item. */
 #tip { position: absolute; width: 32%; box-sizing: border-box; padding: calc(8 * var(--u)) calc(14 * var(--u)); pointer-events: none; font-size: calc(20 * var(--u)); line-height: 1.02;
