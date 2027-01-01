@@ -29,7 +29,8 @@ const PUMP_SLOWS = 1;
 // "counts" is the supply that an item counts as. "raw" food upsets the crew, unless a Stove cooks it.
 // "cooked" is what an item is called once it has been cooked.
 // "ashore" and "below" are what a weapon multiplies the risk by on islands and on dives, so 0.75 is a quarter less risk.
-// Different weapons add up, but two of the same kind don't.
+// Different weapons add up, but two of the same kind don't, and "sameAs" makes a weapon count as the same kind as another.
+// "unique: true" means nobody ever finds or buys it. It only comes with someone from PORT_CREW.
 // "holds" makes an item a box that can be opened: it lists what fits inside, and "grid" is the space in there, across and down.
 // A Chest has a "grid" too, but things only ever come out of it.
 // "Anything" means just that, apart from Hammocks and other boxes. If the box is lost, so is everything in it.
@@ -110,10 +111,10 @@ const ITEMS = [
     text: "Just the one. With a Cask and 1 square of Water aboard, it brews a Half Pint." },
   { name: "Cask",        color: "#8f6b45", picture: 21, at: [-0.1, -0.42, 3.2, 2.75], shape: ["###", "###"],
     text: "Brews Grog from Hops and 2 squares of Water, or a Half Pint from a Single Hop and 1, by the next stop or while you rest at anchor. It's never used up." },
-  { name: "Grog",        color: "#e0a640", picture: 22, at: [-0.4, -0.34, 2.71, 2.52], shape: ["##", "##"],
-    text: "Share it out to cheer up the whole crew and cure their seasickness for a while. The next stop needs 2 squares less Water." },
-  { name: "Half Pint",   color: "#9aa7b3", picture: 89, at: [-0.2, -0.19, 1.35, 1.3], shape: ["#"],
-    text: "A very small Grog. Share it out to cheer the crew up a little and cure their seasickness for a while. The next stop needs 1 square less Water." },
+  { name: "Grog",        color: "#e0a640", picture: 22, at: [-0.4, -0.34, 2.71, 2.52], shape: ["##", "##"], counts: "Water",
+    text: "Counts as Water, and the crew only start on it once the Water is gone. Share it out to cheer up the whole crew and cure their seasickness for a while. The next stop needs 2 squares less Water." },
+  { name: "Half Pint",   color: "#9aa7b3", picture: 89, at: [-0.2, -0.19, 1.35, 1.3], shape: ["#"], counts: "Water",
+    text: "A very small Grog. Counts as Water. Share it out to cheer the crew up a little and cure their seasickness for a while. The next stop needs 1 square less Water." },
   { name: "Stove",       color: "#a7a3b8", picture: 23, at: [-0.23, -0.22, 2.46, 2.32], shape: ["##", "##"], fixed: true,
     text: "Cooks any raw Food touching it, which takes one stop or a rest at anchor. Cooked food goes twice as far, and cheers up the crew." },
   { name: "Parrot",      color: "#d8392f", picture: 86, at: [-0.58, -0.05, 2.03, 2.03], shape: ["#", "#"],
@@ -124,6 +125,8 @@ const ITEMS = [
     text: "Pulled from a broken heap on the beach, and fine for patching. Each square mends one damaged hull square. Too short to bridge a ravine." },
   { name: "Cutlass",     color: "#b9c6cc", picture: 64, at: [-0.15, -1.72, 4.31, 4.31], shape: ["####"], counts: "Weapon", ashore: 0.75, below: 0.9,
     text: "A quarter less risk for the crew ashore, and a little less on dives." },
+  { name: "Plain Cutlass", color: "#a3adb3", picture: 90, at: [-0.09, -1.14, 3.28, 3.28], shape: ["###"], counts: "Weapon", sameAs: "Cutlass", unique: true, ashore: 0.75, below: 0.9,
+    text: "No frills, and no shine either, but it has been kept very sharp. A quarter less risk for the crew ashore, and a little less on dives. Carrying a second Cutlass doesn't help." },
   { name: "Flintlock",   color: "#a0714c", picture: 65, at: [-0.29, -0.44, 2.58, 2.58], shape: ["##", "#."], counts: "Weapon", ashore: 0.8, below: 0.8,
     text: "A fifth less risk for the crew, ashore and on dives. Nobody asks how it fires under water." },
   { name: "Harpoon",     color: "#8c9aa1", picture: 66, wide: 2, at: [-0.1, -1, 5.2, 2.6], shape: ["#####"], counts: "Weapon", ashore: 0.9, below: 0.7,
@@ -190,7 +193,7 @@ const GROWN_HOLD = [
 // "likes" is an item that cheers them up while it is in the hold.
 // "savesFood" is the chance, as a percentage, that a stop uses up no Food. It is halved while they are hurt.
 // The other abilities only work while they aren't hurt. The numbers are chances, as percentages.
-// "face" is the place of their picture on the sheet art/crew.png, which has one row of 6.
+// "face" is the place of their picture on the sheet art/crew.png, which has one row of 9.
 // "picksLocks" means they can open a Chest in the hold.
 // "savesPlanks" is the chance that repairing the hull doesn't use up the Planks.
 // "findsCache" means there is a cache of supplies on every island, even while they are hurt. Nobody else ever finds one.
@@ -203,15 +206,30 @@ const CREW = [
   { name: "Bracken", face: 4, likes: "Hook",     savesPlanks: 15, text: "Can fix anything, slowly." },
   { name: "Wren",    face: 5, likes: "Rope",     findsCache: true, text: "Hears things before anyone else does." },
 ];
+// People who can't be picked at the start, and are only ever met in a port. They have the same things as the CREW, and:
+// "lives" is how many hearts they have, if it isn't LIVES. "brings" lists what comes aboard with them, and leaves with them too.
+// "conjures" means that when the voyage is about to end for want of Food or Water, they turn something in the hold into it.
+// "upsets" means the rest of the crew can't stand them. See CHEER.
+// "haggles" is how many squares of a trader's goods they get you for nothing at every trade.
+const PORT_CREW = [
+  { name: "Rook",    face: 6, likes: "Grog",     lives: 3, brings: ["Plain Cutlass"], text: "Lost the eye in a fight. Won the fight." },
+  { name: "Zoltan",  face: 7, likes: "Parrot",   conjures: true, upsets: true, text: "A wizard, or so he says. When you are about to lose the voyage for want of Food or Water, he turns something in your hold into it. Nobody can stand him." },
+  { name: "Jasper",  face: 8, likes: "Doubloon", haggles: 2, text: "Could sell sand to an island. Traders always throw something in for him." },
+];
+// How many hearts everyone else has. Each injury takes one until they rest, and losing the last one kills them.
+const LIVES = 2;
+// Who is waiting in a port: this many of the CREW who aren't aboard, and then one of the PORT_CREW.
+const PORT_LOCALS = 2;
 const CREW_SIZE = 3;
 const CREW_MAX = 5;      // the most you can have after recruiting more on the way
 
 // Everyone has two lives. The first injury leaves them hurt until the ship drops anchor to rest, and the second kills them.
 
 // The crew share one happiness bar, from 0 to 100. If it ever reaches 0 there is a mutiny, and the voyage ends.
-// These are how far each thing moves it. The first three count at every stop.
+// These are how far each thing moves it. The first four count at every stop.
 const CHEER = {
   start: 50,
+  upset: -4,         // for each of the crew who "upsets" the others, at every stop
   atSea: -1,         // life at sea wears everyone down
   liked: 1,          // for each of the crew whose favourite item is in the hold
   hurt: -2,          // for each of the crew who is hurt
@@ -244,6 +262,7 @@ const SPEECH = {
   hurt: ["It only hurts when the ship moves.", "Could we drop anchor for a while?"],
   leaking: ["My boots are wet. Should they be?", "There's a hole in the ship, Captain."],
   unhappy: ["We've been talking, Captain. About you.", "Whose idea was this voyage?"],
+  upset: ["He turned my boots into soup.", "Can we leave the wizard somewhere?", "He hums all night. In no known tune."],
   happy: ["Best ship I ever sailed on.", "Let the mist come. We're ready."],
   quiet: ["Did you hear that?", "The mist is watching us.", "Something just swam under the ship."],
 };
@@ -304,7 +323,8 @@ const CHEER_LEVELS = [
 ];
 
 // What can be inside a locked Chest, from common to rare. A bigger "chance" makes something more likely. RELIC_IN_CHEST is the
-// chance, as a percentage, that one of the things in there is a Relic, until they have all been found. COIN_IN_CHEST is the
+// chance, as a percentage, that one of the things in there is a Relic, until they have all been found. RELIC_LUCK is how much that
+// goes up with every Chest opened since the last Relic, so nobody is unlucky for long. COIN_IN_CHEST is the
 // chance, as a percentage, of a Doubloon as well. GEAR_HELP is the chance that it holds something the next area needs, if you
 // have none aboard. CHEST_ITEMS is the fewest and most items in there, not counting the Doubloon.
 const CHEST_LOOT = [
@@ -317,7 +337,8 @@ const CHEST_LOOT = [
   { name: "Flintlock", chance: 3 },
   { name: "Harpoon", chance: 3 },
 ];
-const RELIC_IN_CHEST = 20;
+const RELIC_IN_CHEST = 25;
+const RELIC_LUCK = 15;
 const COIN_IN_CHEST = 50;
 const GEAR_HELP = 80;
 const CHEST_ITEMS = [1, 2];
@@ -520,6 +541,8 @@ const LURED = { Happy: 0, Content: 20, Unhappy: 70 };
 //   recruit: the chance, as a percentage, that someone from CREW offers to join instead of the finds
 //   spin:   true if everything in the hold is thrown into new places
 //   grab:   true if one item is taken from the hold. Bigger items are easier to grab.
+// "port" is somewhere to move things about and swap crew. "always" is what is on the dock there for nothing, and "cooked" is how
+// many cooked meals there are too, each picked at random.
 // "threat: true" makes it a red choice that stays on offer until you face it, even in the next area.
 // There is only ever one on offer, so there is always another way to go, except now and then in an area with "twins". Mild ones have these instead of damage:
 //   loses:  how many squares of cargo it uses up, such as { Food: 2 }
@@ -632,6 +655,9 @@ const EVENTS = [
   { name: "Trade Post", kind: "trader", tag: "Trader", symbol: 10, areas: [1, 2], called: "{name}", text: "A trade post. Lanterns on a jetty, and someone waving you in.",
     names: ["The Rusty Anchor", "Honest Tom's", "Barnacle Bess's", "The Last Lantern"],
     trade: { oneOf: ["Food", "Water"], always: ["Nails", "Cannonballs", "Pump", "Cask", "Storage box"] } },
+  { name: "Port", kind: "port", tag: "Port", symbol: 32, areas: [1, 2, 3], rarity: { 1: 0.5, 2: 0.5, 3: 0.5 }, called: "{name}", text: "A harbour town behind a stone quay. Plenty of sailors here are looking for a ship.",
+    names: ["Gannet Port", "Widow's Port", "Lantern Port", "Crooked Port", "Saltmouth Port", "Brinewick Port", "Last Light Port", "Old Maggie's Port"],
+    port: { always: ["Grog"], cooked: 1 } },
 
   // ----- The mist -----
   { name: "Fogbound Island", kind: "island", tag: "Foggy island", symbol: 11, areas: [2], called: "{name}", text: "An island wrapped in fog. You can only see the ground around your feet.",

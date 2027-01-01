@@ -73,12 +73,12 @@ details p { white-space: normal; margin: calc(10 * var(--u)) 0; }
 #choices em { display: block; margin-top: calc(7 * var(--u)); font-style: normal; color: var(--brown); }
 #choices button { position: relative; }
 /* An empty space the size of the symbol, so that the words go round it. */
-#choices:not(.crew) button:not(.rest)::before { content: ""; float: right; width: calc(100 * var(--u)); height: calc(102 * var(--u)); }
+#choices:not(.crew, .port) button:not(.rest)::before { content: ""; float: right; width: calc(100 * var(--u)); height: calc(102 * var(--u)); }
 #choices.three button:not(.rest)::before { height: calc(76 * var(--u)); }
 #choices button > span { display: block; }
 #choices .symbol { position: absolute; top: calc(24 * var(--u)); right: calc(22 * var(--u)); width: calc(108 * var(--u)); font-size: calc(19 * var(--u)); line-height: 1; text-align: center; }
 #choices .symbol i { display: block; width: calc(64 * var(--u)); height: calc(64 * var(--u)); margin: 0 auto calc(11 * var(--u)); image-rendering: pixelated;
-  background: url("art/stops.png") calc(var(--across) * 100% / 7) calc(var(--down) * 100% / 3) / 800% 400%; }
+  background: url("art/stops.png") calc(var(--across) * 100% / 7) calc(var(--down) * 100% / 4) / 800% 500%; }
 #choices button.rest, #choices.three button.rest { padding: calc(11 * var(--u)) calc(20 * var(--u)) calc(13 * var(--u)) calc(26 * var(--u)); font-size: calc(18 * var(--u)); line-height: 1; color: var(--cream); }
 #choices button.rest strong { margin-bottom: calc(2 * var(--u)); font-size: calc(24 * var(--u)); }
 #choices button.rest .symbol { top: calc(11 * var(--u)); right: calc(4 * var(--u)); }
@@ -107,6 +107,14 @@ details p { white-space: normal; margin: calc(10 * var(--u)) 0; }
 #choices.crew button { padding: calc(20 * var(--u)) calc(25 * var(--u)) calc(22 * var(--u)) calc(28 * var(--u)); font-size: calc(19 * var(--u)); line-height: 1; }
 #choices.crew strong { font-size: calc(30 * var(--u)); }
 #choices.crew em { margin-top: calc(4 * var(--u)); }
+/* The people waiting in a port, side by side above the dock. */
+#choices.port { left: calc(632 * var(--u)); right: calc(12 * var(--u)); top: calc(43 * var(--u)); bottom: auto; height: calc(246 * var(--u)); grid-template: 1fr / 1fr 1fr 1fr; gap: calc(6 * var(--u)); }
+#choices.port button { display: grid; grid-template: auto auto / calc(48 * var(--u)) minmax(0, 1fr); align-content: start; gap: calc(6 * var(--u)) calc(7 * var(--u)); padding: calc(24 * var(--u)) calc(17 * var(--u)) calc(20 * var(--u)) calc(25 * var(--u)); font-size: calc(19 * var(--u)); line-height: 1; }
+#choices.port button > :nth-child(n + 3):not(canvas) { grid-column: 1 / 3; margin: 0; }
+#choices.port button > .face { grid-area: 1 / 1 / 3 / 2; box-sizing: border-box; width: calc(48 * var(--u)); height: calc(48 * var(--u)); border: calc(2 * var(--u)) solid var(--night); image-rendering: pixelated;
+  background: #5d8f96 url("art/crew.png") calc(var(--face) * 100% / 8) 0 / 900% 100%; }
+#choices.port strong { grid-area: 1 / 2; align-self: end; margin: 0; font-size: calc(25 * var(--u)); line-height: 1; }
+#choices.port .hearts { grid-area: 2 / 2; color: #9b2418; }
 #party button[aria-pressed="true"] { background: var(--gold); box-shadow: inset 0 calc(-8 * var(--u)) #c48a2b, inset 0 calc(4 * var(--u)) #ffe6a0; outline: calc(3 * var(--u)) solid var(--cream); }
 
 /* Crates and barrels floating in the water. Each button is a window with the waterline along its bottom
@@ -146,7 +154,7 @@ details p { white-space: normal; margin: calc(10 * var(--u)) 0; }
 /* The face goes in the top left corner, with the name and health beside it and the rest underneath. */
 #party button > :nth-child(n + 3) { grid-column: 1 / 3; }
 #party button > .face { grid-area: 1 / 1 / 3 / 2; align-self: start; box-sizing: border-box; width: calc(52 * var(--u)); height: calc(52 * var(--u)); border: calc(2 * var(--u)) solid var(--night); image-rendering: pixelated;
-  background: #5d8f96 url("art/crew.png") calc(var(--face) * 20%) 0 / 600% 100%; }
+  background: #5d8f96 url("art/crew.png") calc(var(--face) * 100% / 8) 0 / 900% 100%; }
 #party:has(> :nth-child(5)) button { grid-template-columns: calc(38 * var(--u)) minmax(0, 1fr); column-gap: calc(5 * var(--u)); }
 #party:has(> :nth-child(5)) .face { width: calc(38 * var(--u)); height: calc(38 * var(--u)); }
 #party:has(> :nth-child(5)) strong { font-size: calc(21 * var(--u)); }
@@ -155,6 +163,8 @@ details p { white-space: normal; margin: calc(10 * var(--u)) 0; }
 #party .happy { color: #2c6234; }
 #party .hurt { color: #9b2418; }
 #party em { display: none; }
+/* Waiting for you to say who makes way for someone in a port. */
+#party.swap button { filter: brightness(1.1) drop-shadow(0 0 calc(4 * var(--u)) var(--gold)); }
 
 /* What the crew say now and again. It can cover things up, but never gets in the way of a click. --tail is where it points from. */
 #deck { position: relative; }
@@ -301,6 +311,7 @@ header button, summary { padding: calc(8 * var(--u)) calc(14 * var(--u)) calc(9 
   #choices.crew button { padding: calc(19 * var(--u)) calc(20 * var(--u)) calc(19 * var(--u)) calc(24 * var(--u)); font-size: calc(20.5 * var(--u)); line-height: 0.9; }
   #choices.crew strong { margin-bottom: 0; font-size: calc(29 * var(--u)); }
   #choices.crew em { margin-top: calc(2 * var(--u)); }
+  #choices.port button { gap: calc(4 * var(--u)) calc(6 * var(--u)); padding: calc(22 * var(--u)) calc(13 * var(--u)) calc(16 * var(--u)) calc(22 * var(--u)); font-size: calc(20 * var(--u)); line-height: 0.9; }
   #choices .symbol, #choices.three .symbol { font-size: calc(21 * var(--u)); }
   #choices.three .symbol { top: calc(13 * var(--u)); }
   #choices.three button:not(.rest)::before { height: calc(80 * var(--u)); }

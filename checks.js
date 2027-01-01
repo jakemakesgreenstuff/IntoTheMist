@@ -312,8 +312,8 @@ function checkData() {
     .filter(o => o.recruit !== undefined && !(o.recruit >= 0 && o.recruit <= 100)).map(o => `${event.name} has a recruit chance of ${o.recruit}`))));
   check("There are at least three events, each with its own name", () =>
     EVENTS.length >= 3 && noneOf(repeated(EVENTS.map(event => event.name)).map(name => `${name} is listed twice`)));
-  check("Every event has outcomes, an island, a dive or a trade, and only one of them", () => noneOf(EVENTS
-    .filter(event => [event.outcomes, event.island, event.trade, event.dive].filter(Boolean).length !== 1).map(event => event.name)));
+  check("Every event has outcomes, an island, a dive, a trade or a port, and only one of them", () => noneOf(EVENTS
+    .filter(event => [event.outcomes, event.island, event.trade, event.dive, event.port].filter(Boolean).length !== 1).map(event => event.name)));
   check("Everything events give, sell or need is a real item", () => noneOf(EVENTS.flatMap(event => unknown([
     ...(event.outcomes || []).flatMap(o => [...(o.finds || []), ...(o.sure ? [o.sure] : []), ...Object.keys(o.loses || {})]), ...(event.island ? [...(event.island.hidden || []), ...(event.island.pickups || []), ...Object.keys(event.island.sometimes || {}), ...(event.island.washedUp ? ["Loose Planks"] : [])] : []),
     ...(event.dive ? [...event.dive.loot, event.dive.hidden, event.dive.strange, ...(event.dive.lying || [])].filter(Boolean) : []), ...(event.without ? [event.without] : []),
@@ -703,6 +703,39 @@ function checkCrew() {
   });
   check("Every kind of stop has a short tag and a symbol of its own", () => noneOf(EVENTS.filter(event =>
     !event.tag || event.tag.length > 14 || !(event.symbol >= 0) || [AREA_SYMBOL, REST_SYMBOL].includes(event.symbol) || EVENTS.some(other => other !== event && (other.symbol === event.symbol || other.tag === event.tag))).map(event => event.name)));
+  check("Grog counts as Water, but the crew drink the real Water first, and it can't be brewed again", () => {
+    for (const [name, size] of [["Grog", 4], ["Half Pint", 1]]) {
+      sailWith();
+      const before = supply("Water");
+      carry(name);
+      if (supply("Water") !== before + size) return `a ${name} adds ${supply("Water") - before} Water`;
+      for (let i = 0; i < before; i++) consume("Water");
+      if (supply("Water") !== size || pieces.some(p => p.item.name === "Water")) return "the real Water should go first";
+      consume("Water");
+      if (supply("Water") !== size - 1) return "then they should drink the Grog";
+    }
+    sailWith("Grog");
+    remove("Water");
+    visit(quietStop);
+    if (missed.Water) return "nobody should go thirsty with Grog aboard";
+    sailWith("Cask", "Hops", "Grog");
+    remove("Water");
+    return !canBrew() || "Grog should not be brewed from Grog";
+  });
+  check("Every Chest without a Relic makes one more likely in the next", () => {
+    const share = duds => { sailWith(); dudChests = duds; return Array.from({ length: 2000 }, chestFinds).filter(list => list.includes("Relic")).length / 20; };
+    if (RELIC_IN_CHEST < 20) return "Relics should turn up fairly often";
+    for (const duds of [0, 1, 3]) if (Math.abs(share(duds) - RELIC_IN_CHEST - RELIC_LUCK * duds) > 5) return `it is ${share(duds)}% after ${duds}`;
+    const open = name => withLoot(name, () => { addCargo("Chest"); unlock(pieces[pieces.length - 1], { }); });
+    sailWith();
+    open("Rope"); open("Rope");
+    if (dudChests !== 2) return "two without should count as two";
+    open("Relic");
+    if (dudChests) return "a Relic should start it again";
+    open("Rope");
+    reset();
+    return dudChests === 0 || "a new voyage should start it again";
+  });
   check("Grog cheers everyone up, and the next stop needs less Water", () => {
     sailWith("Grog", "Grog");
     draw();
@@ -951,7 +984,7 @@ function checkCrew() {
   check("The crew get seasick after too long without an island, and only land or Grog cures it", () => {
     const quietIsland = EVENTS.find(event => event.name === "Quiet Island"), sick = () => cheerNews.some(([why, amount]) => why === "Seasickness" && amount === CHEER.seasick);
     const sail = count => { for (let i = 0; i < count; i++) { SUPPLIES.forEach(name => { missed[name] = 0; }); cheer = 50; visit(quietStop); } };
-    sailWith("Grog");
+    sailWith();
     sail(LAND_STOPS);
     if (sick() || isSeasick()) return "they were seasick too soon";
     sail(1);
@@ -961,6 +994,7 @@ function checkCrew() {
     phase = "choose";
     rest();
     if (!isSeasick()) return "a rest at anchor is not land";
+    carry("Grog");      // only now, or they would drink it once the Water ran out
     draw();
     drinkGrog();
     sail(LAND_STOPS);
@@ -1021,7 +1055,7 @@ function checkCrew() {
     return !waits(() => { atSea = LAND_STOPS; }) || "they should mention being seasick";
   });
   check("Everyone has a face of their own on their tile", () => {
-    if (repeated(CREW.map(person => person.face)).length || CREW.some(person => !(person.face >= 0 && person.face < 6))) return "two share one, or it is not on the sheet";
+    if (repeated([...CREW, ...PORT_CREW].map(person => person.face)).length || [...CREW, ...PORT_CREW].some(person => !(person.face >= 0 && person.face < 9))) return "two share one, or it is not on the sheet";
     sailWith();
     draw();
     return crew.every((person, i) => document.querySelectorAll("#party .face")[i].style.getPropertyValue("--face") === String(person.face));
@@ -1907,7 +1941,7 @@ function checkRelics() {
   check("The Hollow Compass shows the exact danger of everywhere without a Spyglass", () => {
     sailWith();
     leave("Hollow Compass");
-    return noneOf(EVENTS.filter(event => !event.trade && !nuisanceOf(event)).filter(event => { offers = [event, event]; draw(); return !/\d+%/.test(cardNotes()[0]) || cardNotes()[0].includes("Might"); }).map(event => event.name));
+    return noneOf(EVENTS.filter(event => !event.trade && !event.port && !nuisanceOf(event)).filter(event => { offers = [event, event]; draw(); return !/\d+%/.test(cardNotes()[0]) || cardNotes()[0].includes("Might"); }).map(event => event.name));
   });
   check("The Black Pearl keeps the crew out of the red, and stops anyone being lured", () => {
     sailWith();
@@ -1983,6 +2017,7 @@ function checkSailing() {
     const [none, brass, silver, gold] = [0, 1, 2, 3].map(shown);
     return noneOf(EVENTS.filter((event, i) => {
       if (nuisanceOf(event)) return [none, brass, silver, gold].some(notes => !notes[i].includes(nuisanceOf(event)));     // always plain to see
+      if (event.port) return [none, brass, silver, gold].some(notes => notes[i] !== none[i] || /danger|Might/i.test(notes[i]));     // nothing to find out
       const holds = note => note.includes("Might ");
       if (holds(none[i]) || holds(brass[i]) || !holds(silver[i]) || !holds(gold[i])) return true;
       if (event.trade) return false;
@@ -2079,6 +2114,348 @@ function checkAdrift() {
     adrift = [];
     return Math.abs(100 * full / 3000 - 65) < 4 || `${100 * full / 3000}%`;
   });
+}
+
+function checkPorts() {
+  section = "Ports";
+  const place = EVENTS.find(event => event.port), rook = PORT_CREW[0];
+  const meet = name => port.people.find(person => person.name === name);
+  const names = list => list.map(person => person.name).sort().join();
+  const beds = () => pieces.filter(isHammock), loose = () => pieces.filter(p => !inHold(p)).map(p => p.item.name).sort().join();
+  const swap = (arriving, leaving) => { choosePort(arriving); swapCrew(leaving); };
+  const tieUp = (...cargo) => { sailWith(...cargo); visit({ ...giveName(place), roll: 0.5 }); };
+  // Tie up with someone in particular waiting, leaving out everyone in "without".
+  const tieUpWith = (name, ...cargo) => { for (let i = 0; i < 300; i++) { tieUp(...cargo); if (meet(name)) return meet(name); } throw new Error(`${name} never turned up`); };
+  check("Every port has a name of its own that ends in Port", () => EVENTS.filter(event => event.port).length === 1 && place.names.length >= 5 && !repeated(place.names).length &&
+    place.names.includes(giveName(place).title) && noneOf(place.names.filter(name => !/ Port$/.test(name) || name.length > 17)));
+  check("Ports turn up now and then in every area they belong to", () => {
+    sailWith();
+    for (const n of place.areas) {
+      area = n - 1; visited = []; threat = twin = null; threatsFrom = 999;
+      let seen = 0;
+      for (let i = 0; i < 400; i++) { nextLeg(); areaStops = 0; if (offers.some(event => event.port)) seen++; }
+      if (seen < 25 || seen > 260) return `${seen} times in 400 in area ${n}`;
+    }
+    return true;
+  });
+  check("Two of the usual crew wait there, who aren't aboard, and someone who can't be picked at the start", () => {
+    const seen = new Set();
+    for (let i = 0; i < 60; i++) {
+      tieUp();
+      const usual = port.people.slice(0, 2), [special] = port.people.slice(2);
+      if (port.people.length !== 3 || repeated(port.people.map(p => p.name)).length || port.people.some(p => p.hurt !== 0)) return "wrong people";
+      if (usual.some(p => !CREW.some(one => one.name === p.name) || crew.some(one => one.name === p.name))) return "someone is there twice";
+      if (!PORT_CREW.some(one => one.name === special.name) || CREW.some(one => one.name === special.name)) return "nobody new";
+      usual.forEach(p => seen.add(p.name));
+    }
+    return seen.size === CREW.length - CREW_SIZE || `only ever ${[...seen].join()}`;
+  });
+  check("Nobody new is on offer at the start, or found at sea", () => {
+    reset();
+    const words = document.getElementById("choices").textContent;
+    if (PORT_CREW.some(({ name }) => words.includes(name))) return "at the start";
+    sailWith();
+    for (let i = 0; i < 100; i++) { const found = findRecruit(1000); if (found && PORT_CREW.some(({ name }) => name === found.name)) return "at sea"; }
+    return true;
+  });
+  check("Everything aboard can be moved in a port, and the fixed items are fixed again afterwards", () => {
+    sailWith("Cannon", "Stove");
+    const fixed = pieces.filter(p => p.item.fixed), before = fixed.every(isFixed) && fixed.length >= 4;
+    visit(giveName(place));
+    if (!before || phase !== "stow" || pieces.some(isFixed)) return "still fixed";
+    const cannon = pieces.find(p => p.item.name === "Cannon");
+    dragOnto(cannon, [DOCK_X + 200, DOCK_Y + 10 * CELL]);
+    if (inHold(cannon) || cannon.dock[1] < PORT_ROW) return "it didn't come off";
+    stow(cannon);
+    setSail();
+    return phase === "choose" && pieces.filter(p => p.item.fixed).every(isFixed) && port === null;
+  });
+  check("You are warned before you leave a Cannon or a Stove on the dock", () => {
+    tieUp("Cannon");
+    unstow(pieces.find(p => p.item.name === "Cannon"));
+    setSail();
+    const warnedFirst = phase === "stow" && message().includes("Cannon");
+    setSail();
+    return warnedFirst && phase === "choose" && !aboard("Cannon");
+  });
+  check("You can't leave a port without a Hammock for everyone", () => {
+    tieUp();
+    unstow(beds()[0]);
+    setSail();
+    setSail();
+    return phase === "stow" && Boolean(port);
+  });
+  check("Clicking a card and then one of the crew swaps them", () => {
+    const person = tieUpWith(rook.name), leaver = crew[1];
+    const cards = () => [...document.querySelectorAll("#choices.port button")], at = port.people.indexOf(person);
+    if (document.getElementById("choices").hidden || cards().length !== 3) return "no cards";
+    cards()[at].click();
+    if (cards()[at].getAttribute("aria-pressed") !== "true" || !message().includes(person.name)) return "not picked";
+    cards()[at].click();
+    if (port.chosen || cards()[at].getAttribute("aria-pressed") !== "false") return "can't change your mind";
+    cards()[at].click();
+    document.querySelectorAll("#party button")[1].click();
+    return crew[1] === person && !crew.includes(leaver) && port.people[at] === leaver && crew.length === CREW_SIZE && !port.chosen &&
+      cards()[at].textContent.includes(leaver.name) && document.querySelectorAll("#party button")[1].textContent.includes(person.name);
+  });
+  check("The cards get out of the way of an open box", () => {
+    tieUp("Wood Crate");
+    toggleBox(pieces.find(p => p.item.name === "Wood Crate"));
+    draw();
+    const gone = document.getElementById("choices").hidden;
+    openBox = null;
+    draw();
+    return gone && !document.getElementById("choices").hidden;
+  });
+  check("A swap can be undone before you sail, and nothing is gained or lost", () => {
+    const person = tieUpWith(rook.name), leaver = crew[0], count = pieces.length, all = names([...crew, ...port.people]), happy = cheer;
+    for (let i = 0; i < 4; i++) { swap(person, leaver); swap(leaver, person); }
+    swap(person, leaver);
+    const gift = pieces.filter(p => p.item.name === "Plain Cutlass");
+    if (gift.length !== 1 || pieces.length !== count + 1) return `${pieces.length - count} more items`;
+    swap(leaver, person);
+    return crew[0] === leaver && pieces.length === count && !pieces.some(p => p.item.name === "Plain Cutlass") && names([...crew, ...port.people]) === all && cheer === happy;
+  });
+  check("Swapping someone out and back in doesn't replace what they brought, once it is gone", () => {
+    const person = tieUpWith(rook.name), leaver = crew[0];
+    swap(person, leaver);
+    throwOver(pieces.find(p => p.item.name === "Plain Cutlass"));
+    swap(leaver, person);
+    swap(person, leaver);
+    return !pieces.some(p => p.item.name === "Plain Cutlass");
+  });
+  check("What someone brings leaves with them, even from the hold", () => {
+    const person = tieUpWith(rook.name), leaver = crew[0];
+    swap(person, leaver);
+    stow(pieces.find(p => p.item.name === "Plain Cutlass"));
+    if (!aboard("Plain Cutlass")) return "it didn't fit";
+    swap(leaver, person);
+    return !aboard("Plain Cutlass") && !loose().includes("Cutlass");
+  });
+  check("Someone who needs a Hammock gets one, and someone who doesn't leaves one spare", () => {
+    tieUp();
+    const sable = crew.find(person => person.noHammock), before = beds().length, sleeper = port.people.find(person => !person.noHammock);
+    swap(sleeper, sable);
+    if (beds().length !== before + 1 || !loose().includes("Hammock")) return "no new one";
+    swap(sable, sleeper);
+    if (beds().length !== before || loose().includes("Hammock")) return "it stayed when the swap was undone";
+    swap(sleeper, sable);
+    stowAll();
+    swap(sable, sleeper);
+    if (beds().length !== before + 1 || !message().includes("spare Hammock")) return "the stowed one went too";
+    unstow(beds()[0]);
+    for (let i = 0; i < 2 && phase === "stow"; i++) setSail();
+    return phase === "choose" && beds().length === before;
+  });
+  check("The leaderboard names everyone who sailed, but not those who only tried the deck", () => {
+    const person = tieUpWith(rook.name), leaver = crew[0], other = port.people[0];
+    swap(other, leaver); swap(leaver, other);
+    swap(person, leaver);
+    stowAll();
+    for (let i = 0; i < 2 && phase === "stow"; i++) setSail();
+    return phase === "choose" && sailed.length === CREW_SIZE + 1 && sailed.includes(person.name) && sailed.includes(leaver.name) && !sailed.includes(other.name) && ashore.join() === leaver.name;
+  });
+  check("Someone left in a port can turn up in another, but someone who died never does", () => {
+    for (let i = 0; i < 40; i++) {
+      sailWith();
+      const [dead, left] = crew;
+      crew = crew.filter(p => p !== dead && p !== left);
+      ashore = [left.name];
+      port = { people: [] };
+      const people = Array.from({ length: 30 }, portCrew).flat().map(p => p.name);
+      port = null;
+      if (people.includes(dead.name)) return "a ghost";
+      if (!people.includes(left.name)) return "they never come back";
+    }
+    return true;
+  });
+  check("If everyone from the ports has died, a third of the usual crew is there instead", () => {
+    sailWith();
+    sailed.push(...PORT_CREW.map(person => person.name));
+    const people = portCrew();
+    return people.length === 3 && people.every(p => CREW.some(one => one.name === p.name));
+  });
+  check("A port counts as land, so it cures seasickness", () => {
+    sailWith();
+    atSea = LAND_STOPS + 2;
+    visit(giveName(place));
+    return atSea === 0;
+  });
+  check("What is on the dock stays in its crate, below the people", () => {
+    tieUp("Cannon", "Stove", "Rope");
+    [...pieces].forEach(unstow);
+    return pieces.every(p => p.dock[1] >= PORT_ROW && p.dock[1] + p.shape.length <= DOCK_ROWS && p.dock[0] + p.shape[0].length <= DOCK_COLS);
+  });
+  check("Starting again in a port leaves it behind", () => { tieUp(); reset(); return port === null && !ashore.length; });
+
+  check("There is always one Grog and one cooked meal on the dock, free to take", () => {
+    const meals = new Set();
+    for (let i = 0; i < 60; i++) {
+      tieUp();
+      const gifts = pieces.filter(p => !inHold(p)), meal = gifts.find(p => p.cooked);
+      if (gifts.length !== 2 || gifts.filter(p => p.item.name === "Grog").length !== 1 || !meal || !meal.item.cooked || gifts.some(p => p.trader)) return `${gifts.length} things there`;
+      if (!gifts.every(p => message().includes(looksOf(p).name))) return "the message doesn't say so";
+      meals.add(looksOf(meal).name);
+      if (i) continue;
+      const before = supply("Food");
+      stow(meal);
+      if (supply("Food") !== before + squaresIn(meal) * COOKED_WORTH) return "it should count as cooked";
+    }
+    return meals.size > 2;
+  });
+  check("Everyone who can't be picked at the start turns up in the ports", () => {
+    const seen = new Set();
+    for (let i = 0; i < 90; i++) { sailWith(); portCrew().forEach(p => seen.add(p.name)); }
+    return noneOf(PORT_CREW.filter(({ name }) => !seen.has(name)).map(({ name }) => name));
+  });
+
+  // Out of something, with a wizard aboard, a moment before the voyage would end.
+  const wizard = PORT_CREW.find(person => person.conjures), talker = PORT_CREW.find(person => person.haggles);
+  const starving = (names, lacking, who = wizard) => {
+    sailWith(...names);
+    crew = [{ ...who, likes: "nothing", hurt: 0 }, ...crew.slice(1)];
+    pieces = pieces.filter(p => !lacking.some(name => countsAs(p, name)));
+    SUPPLIES.forEach(name => { missed[name] = lacking.includes(name) ? GRACE_STOPS : 0; });
+    cheer = 50;
+  };
+  check("The wizard saves the voyage by turning one item into what has run out", () => {
+    for (const name of SUPPLIES) for (let i = 0; i < 30; i++) {
+      starving(["Rope", "Hook", "Lamp"], [name]);
+      const count = pieces.length, other = SUPPLIES.find(one => one !== name), had = supply(other);
+      const words = nextLeg();
+      if (phase !== "choose" || pieces.length !== count || supply(name) < 1 || supply(other) !== had || !holdIsLegal()) return `${name}: ${words}`;
+      if (["Rope", "Hook", "Lamp"].filter(aboard).length !== 2 || !words.includes(wizard.name)) return "it should take exactly one thing";
+    }
+    return true;
+  });
+  check("He can save it from both at once, and uses up two items", () => {
+    starving(["Rope", "Hook"], ["Food", "Water"]);
+    nextLeg();
+    return phase === "choose" && supply("Food") > 0 && supply("Water") > 0 && !aboard("Rope") && !aboard("Hook");
+  });
+  check("Which item he changes is random, but never a Hammock", () => {
+    const gone = new Set();
+    for (let i = 0; i < 80; i++) {
+      starving(["Rope", "Hook", "Lamp"], ["Water"]);
+      const sleeping = pieces.filter(isHammock).length;
+      nextLeg();
+      if (pieces.filter(isHammock).length !== sleeping) return "he took a Hammock";
+      ["Rope", "Hook", "Lamp"].filter(name => !aboard(name)).forEach(name => gone.add(name));
+    }
+    return gone.size === 3;
+  });
+  check("He can't make more than there is room for, and a box with things in it is safe", () => {
+    starving(["Lockpick"], ["Water"]);
+    while (true) { addCargo("Nails"); const piece = pieces[pieces.length - 1]; stow(piece); if (piece.col === null) { pieces.pop(); break; } }
+    stops = 20;     // they need more than he can make by now, but he still buys one more stop
+    nextLeg();
+    if (phase !== "choose" || !holdIsLegal() || supply("Water") < 1 || supply("Water") >= neededOf("Water")) return "a full hold";
+    for (const food of FOODS) for (let i = 0; i < 3; i++) {     // every kind, in a hole of a single square on the left edge
+      starving(["Lockpick"], ["Food"]);
+      const pick = pieces.find(p => p.item.name === "Lockpick"), edge = cells(hold)[0];
+      pieces = [pick];
+      [pick.col, pick.row] = edge;
+      const row = hold.indexOf(hold.find((line, r) => r > edge[1] && line[0] === "#"));
+      [pick.col, pick.row] = [0, row];
+      cells(hold).filter(([c, r]) => c !== 0 || r !== row).forEach(([col, r]) => pieces.push({ ...makePiece("Lockpick"), item: { name: "Hammock", shape: ["#"] }, shape: ["#"], col, row: r }));
+      const usual = makePiece;
+      makePiece = (name, ...rest) => usual(name === "Food" ? food.name : name, ...rest);
+      try { conjure("Food"); } finally { makePiece = usual; }
+      if (supply("Food") !== 1 || !holdIsLegal()) return `no room for ${food.name}`;
+    }
+    starving(["Wood Crate", "Nails"], ["Water"]);
+    const box = pieces.find(p => p.item.name === "Wood Crate"), nails = pieces.find(p => p.item.name === "Nails");
+    putInside(box, nails, roomInside(box, nails));
+    nextLeg();
+    return phase === "over" && pieces.includes(box);
+  });
+  check("Without him, or with nothing left to change, running out still ends the voyage", () => {
+    starving(["Rope"], ["Water"], rook);
+    nextLeg();
+    if (phase !== "over") return "without him";
+    starving([], ["Water"]);
+    nextLeg();
+    return phase === "over";
+  });
+  check("He does nothing until the very last moment", () => {
+    starving(["Rope"], ["Water"]);
+    missed.Water = GRACE_STOPS - 1;
+    nextLeg();
+    return phase === "choose" && aboard("Rope") && !supply("Water");
+  });
+  check("The wizard makes the crew unhappier at every stop, unless he is alone", () => {
+    const change = list => { sailWith(); crew = list(crew); cheer = 50; passTime(); return cheer - 50; };
+    const usual = change(list => list), pest = { ...wizard, likes: "nothing", hurt: 0 };
+    return CHEER.upset <= -3 && change(list => [pest, ...list.slice(1)]) === usual + CHEER.upset && change(() => [pest]) === usual;
+  });
+  check("The sweet talker gets 2 squares free at a trader, on top of the usual ones", () => {
+    const shop = { name: "Test trader", text: "", trade: { oneOf: ["Nails"], always: ["Planks"] } };
+    const open = who => { sailWith("Rope"); crew = [{ ...who, likes: "nothing", hurt: 0 }, ...crew.slice(1)]; visit(shop); return pieces.find(p => p.trader && p.item.name === "Nails"); };
+    stow(open(talker));
+    draw();
+    if (deal().cost !== 2 || deal().paid !== 2) return "Nails should be free";
+    setSail();
+    if (phase === "trade" || !aboard("Nails") || !aboard("Rope") || !message().includes(talker.name)) return `you can't take them: ${message()}`;
+    stow(open(rook));
+    setSail();
+    if (phase !== "trade") return "anyone can do it";
+    open(talker);
+    unstow(pieces.find(p => p.item.name === "Rope"));
+    const { offered, paid } = deal();
+    if (paid !== offered + Math.floor(offered / FREE_SQUARE) + 2) return `${offered} bought ${paid}`;
+    stow(pieces.find(p => p.item.name === "Rope"));
+    stow(pieces.find(p => p.trader && p.item.name === "Planks"));
+    setSail();
+    return message().includes("Add 3 more") || message();     // Planks are 6 squares: 2 for nothing, and 3 squares buy the other 4
+  });
+
+  // The person with three hearts, aboard and with nothing else going on.
+  const hardy = (hurt = 0) => { sailWith(); const person = { ...rook, likes: "nothing", hurt }; crew = [person, ...crew.slice(1)]; cheer = 50; return person; };
+  const lucky = (roll, run) => { const random = Math.random; Math.random = () => roll; try { return run(); } finally { Math.random = random; } };
+  check("Rook has three hearts, and is only on their last one after two injuries", () => {
+    const person = hardy(), shown = [0, 1, 2].map(hurt => { person.hurt = hurt; draw(); return document.querySelector("#party button").children[1].textContent; });
+    const usual = crew[1];
+    usual.hurt = 1;
+    draw();
+    return rook.lives === 3 && shown.join("|") === "\u2665\u2665\u2665 Healthy|\u2665\u2665 Hurt|\u2665 Needs rest" && document.querySelectorAll("#party button")[1].children[1].textContent === "\u2665 Needs rest" || shown.join("|");
+  });
+  check("A trip ashore takes three goes to kill Rook, and two for anyone else", () => lucky(0.99, () => {
+    const tries = person => { let n = 0; while (crew.includes(person)) { harm(person, "falls over"); n++; } return n; };
+    return tries(hardy()) === 3 && tries(crew[0]) === 2;
+  }));
+  check("Curses and other troubles hurt Rook one heart at a time, and never take the last one", () => {
+    const person = hardy();
+    crew = [person];
+    for (const expected of [1, 2, 2]) { lucky(0.9, () => sufferNuisance({ tires: true }, [])); if (person.hurt !== expected) return `trouble left ${person.hurt}`; }
+    person.hurt = 0;
+    for (const expected of [1, 2, 2]) { trading = { curse: ["hurt"] }; lucky(0.9, sufferCurse); if (person.hurt !== expected) return `a curse left ${person.hurt}`; }
+    return crew.length === 1;
+  });
+  check("A red stop hurts Rook twice before it kills", () => {
+    const person = hardy();
+    crew = [person];
+    cheer = 50;
+    const struck = () => { const random = Math.random; Math.random = () => 0; try { sufferThreat(crew.filter(onLastLegs)); } finally { Math.random = random; } return crew.length ? person.hurt : "dead"; };
+    return [struck(), struck(), struck()].join() === "1,2,dead";
+  });
+  check("The warnings about dying only show on someone's last heart", () => {
+    const person = hardy(1), card = () => eventCard(EVENTS.find(event => event.threat)).textContent.includes("or kill");
+    if (card()) return "too early";
+    person.hurt = 2;
+    return card();
+  });
+  check("Rest gives back every heart", () => { const person = hardy(2); rest(); return person.hurt === 0; });
+  check("The Plain Cutlass is 3 by 1, does just what the Cutlass does, and the two don't add up", () => {
+    const [plain, old] = ["Plain Cutlass", "Cutlass"].map(name => ITEMS.find(item => item.name === name));
+    if (plain.shape.join() !== "###" || plain.ashore !== old.ashore || plain.below !== old.below) return false;
+    for (const [cargo, expected] of [[["Plain Cutlass"], 1], [["Plain Cutlass", "Cutlass"], 1], [["Plain Cutlass", "Flintlock"], ITEMS.find(item => item.name === "Flintlock").ashore]]) {
+      sailWith(...cargo);
+      if (Math.abs(armed("ashore") - old.ashore * expected) > 1e-9) return cargo.join();
+    }
+    return true;
+  });
+  check("The Plain Cutlass is never found or sold", () => !KINDS.Weapon.some(item => item.unique) &&
+    !JSON.stringify([EVENTS, CHEST_LOOT, CRATES, FIELDS, BONUS_LOOT, STARTING_CARGO]).includes("Plain Cutlass"));
 }
 
 function checkTrading() {
@@ -3066,6 +3443,7 @@ function playVoyage(careful) {
     if (phase === "dive") exploreWreck(careful);
     if (phase === "trade") buySupplies();
     if (phase === "stow") {
+      for (let i = 0; port && port.people.length && i < 3; i++) if (Math.random() < 0.5) { choosePort(pickRandom(port.people)); swapCrew(pickRandom(crew)); }
       adrift.forEach(openContainer);
       pieces.filter(p => p.item.name === "Chest" && !p.unlocked).forEach(chest => {
         const pick = lockpicker() ? null : pieces.find(p => p.item.name === "Lockpick");
@@ -3536,7 +3914,7 @@ function runChecks() {
   canvas.setPointerCapture = () => {};   // the real one only works for a real mouse
   checkData();
   if (results.some(result => result.problem)) return "The game's rules weren't checked, because the lists need fixing first.";
-  [checkHold, checkDamage, checkCrew, checkAbilities, checkRecruits, checkScore, checkOnline, checkAreas, checkStrangeThings, checkRelics, checkSailing, checkAdrift, checkTrading, checkIslands, checkDives, checkBoxes, checkStorm, checkParrot, checkCampfire, checkCards, checkNight, checkVoyages].forEach(run => run());
+  [checkHold, checkDamage, checkCrew, checkAbilities, checkRecruits, checkScore, checkOnline, checkAreas, checkStrangeThings, checkRelics, checkSailing, checkAdrift, checkTrading, checkPorts, checkIslands, checkDives, checkBoxes, checkStorm, checkParrot, checkCampfire, checkCards, checkNight, checkVoyages].forEach(run => run());
   reset();
   return "";
 }

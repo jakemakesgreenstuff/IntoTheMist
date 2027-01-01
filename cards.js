@@ -89,7 +89,7 @@ function drawCard(w, h, look, words, ring) {
     }
     box(3, 0, line);
     box(9, 0, line);
-    art(CARD_ANCHOR, w - 23, 13);
+    if (w > 120) art(CARD_ANCHOR, w - 23, 13);     // on a narrow card it would run into the name
   }
   if (ring) {
     const [x, y, size] = ring;
@@ -103,7 +103,7 @@ function drawCard(w, h, look, words, ring) {
 }
 
 function cardLook(button) {
-  return CARD_LOOKS[button.parentElement.classList.contains("crew") ? (button.getAttribute("aria-pressed") === "true" ? "picked" : "crew")
+  return CARD_LOOKS[button.parentElement.matches(".crew, .port") ? (button.getAttribute("aria-pressed") === "true" ? "picked" : "crew")
     : button.classList.contains("threat") ? "threat" : button.matches(".area, .rest") ? "blue" : "stop"];
 }
 
