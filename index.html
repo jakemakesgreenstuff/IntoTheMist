@@ -3,6 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Opens without the browser's bars when it is added to a phone's home screen. -->
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Into the Mist">
+<link rel="apple-touch-icon" href="art/icon.png">
+<link rel="manifest" href="manifest.webmanifest">
 <title>Into the Mist</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -24,6 +30,7 @@
       </div>
     </details>
     <button id="reset">Start again</button>
+    <button id="full" hidden>Full screen</button>
   </header>
   <div id="board">
     <canvas id="game" width="2400" height="1160"></canvas>

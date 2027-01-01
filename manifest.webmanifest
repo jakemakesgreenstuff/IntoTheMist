@@ -1,0 +1,10 @@
+{
+  "name": "Into the Mist",
+  "short_name": "Into the Mist",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#14212b",
+  "theme_color": "#14212b",
+  "icons": [{ "src": "art/icon.png", "sizes": "512x512", "type": "image/png" }]
+}

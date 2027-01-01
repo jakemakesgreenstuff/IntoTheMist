@@ -338,6 +338,20 @@ function checkHold() {
     ["pointerdown", "pointerup"].forEach(type => pointer(type, ...pointOn(piece)));
     return !drag && !tip.hidden && tip.textContent.includes(piece.item.text) && piece.col === null && String(piece.dock) === before;
   });
+  check("On a touch screen, lifting the finger leaves the description there, and a wobbly tap is still a tap", () => {
+    sailWith("Rope");
+    const rope = pieces.find(p => p.item.name === "Rope"), tip = document.getElementById("tip"), was = [rope.col, rope.row], box = canvas.getBoundingClientRect(), [x, y] = pointOn(rope);
+    const touch = (type, slip) => canvas.dispatchEvent(new PointerEvent(type, { button: 0, pointerId: 1, pointerType: "touch", bubbles: true, clientX: box.left + x * box.width / BOARD_W + slip, clientY: box.top + y * box.height / BOARD_H }));
+    touch("pointerdown", 0); touch("pointermove", 8); touch("pointerup", 8); touch("pointerleave", 8);
+    if (tip.hidden || !tip.textContent.includes("Rope") || [rope.col, rope.row].join() !== was.join()) return "the description went away";
+    tip.click();
+    if (!tip.hidden) return "tapping it should close it";
+    touch("pointerdown", 0); touch("pointerup", 0); touch("pointerleave", 0);
+    document.getElementById("message").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
+    if (!tip.hidden) return "tapping somewhere else should close it";
+    touch("pointerdown", 0); touch("pointermove", 3 * CELL); touch("pointerup", 3 * CELL);
+    return tip.hidden || "a drag should not show it";
+  });
   check("The top of the page shows each supply, and how much the next stop will use", () => {
     sailWith();
     draw();
@@ -499,10 +513,13 @@ function checkCrew() {
     dragTo(first, outside, 4);
     return stayed && planks.col === null && first.col === null;
   });
-  check("Every crew member has a tile, and it can only be clicked on an island", () => {
+  check("Every crew member has a tile. It picks them on an island, and shows what they can do anywhere else", () => {
     const tiles = () => [...document.querySelectorAll("#party button")];
     sailWith();
-    const atSea = tiles().every((tile, i) => tile.disabled && tile.textContent.includes(crew[i].name) && tile.textContent.includes("Healthy"));
+    const atSea = tiles().every((tile, i) => tile.textContent.includes(crew[i].name) && tile.textContent.includes("Healthy"));
+    const tip = document.getElementById("tip"), wren = crew.length - 1;
+    tiles()[wren].click();
+    if (tip.hidden || !tip.textContent.includes(crew[wren].name) || !tip.textContent.includes(abilityOf(crew[wren]))) return "their description should show";
     landWith();
     draw();
     tiles()[1].click();

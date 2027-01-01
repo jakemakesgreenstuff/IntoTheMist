@@ -4,7 +4,10 @@
 
 /* --big is only for the name of the game, --small is for everything else, as it is far easier to read. */
 :root { --night: #14212b; --cream: #f4e4bd; --paper: #ecd7a8; --shade: #b9935c; --ink: #22190f; --brown: #6d3f16; --red: #a8392f; --gold: #f5c55a; --coral: #ff9c86;
-  --big: "Pixelify Sans", "Trebuchet MS", sans-serif; --small: "VT323", "Courier New", monospace; --u: 1px; }
+  --big: "Pixelify Sans", "Trebuchet MS", sans-serif; --small: "VT323", "Courier New", monospace; --u: 1px; --high: 100vh; }
+/* On a phone, 100vh counts the part hidden behind the browser's bars, and 100dvh doesn't. */
+@supports (height: 100dvh) { :root { --high: 100dvh; } }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { margin: 0; min-height: 100vh; background: var(--night); color: var(--cream); font: 20px/1.15 var(--small); }
 main { max-width: 1200px; margin: 0 auto; padding: 16px; }
 h1 { font-family: var(--big); }
@@ -15,9 +18,9 @@ canvas { display: block; }
 
 /* The game fills the window. Every size is counted in --u, one 862nd of the height or less, so it all
    shrinks and grows together and there is never anything to scroll to. */
-.game { --u: min(100vw / 1232, 100vh / 862); height: 100vh; overflow: hidden; background: #1f6480; font-size: calc(20 * var(--u)); }
+.game { --u: min(100vw / 1232, var(--high) / 862); touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; height: var(--high); overflow: hidden; background: #1f6480; font-size: calc(20 * var(--u)); }
 #scene { position: fixed; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; z-index: -1; }
-.game main { width: calc(1200 * var(--u)); max-width: none; height: calc(850 * var(--u)); padding: calc(6 * var(--u)) 0; margin: calc((100vh - 862 * var(--u)) / 2) auto 0; box-sizing: border-box; }
+.game main { width: calc(1200 * var(--u)); max-width: none; height: calc(850 * var(--u)); padding: calc(6 * var(--u)) 0; margin: calc((var(--high) - 862 * var(--u)) / 2) auto 0; box-sizing: border-box; }
 .game button, .panel { border: calc(3 * var(--u)) solid var(--night); }
 
 /* The top of the page: the title, what is left aboard, then the score. */
@@ -32,6 +35,8 @@ header .low, header .low small { color: var(--coral); }
 /* A flooding ship needs the room, so the name of the game makes way for it. */
 .game:not([data-phase="crew"]) header:has(#hull span) h1 { display: none; }
 header:has(#hull span) small { font-size: calc(17 * var(--u)); }
+header:has(#hull span) #full { display: none; }
+.game:not([data-phase="crew"]) header:has(#full:not([hidden])) h1 { display: none; }
 #score { margin-left: auto; white-space: nowrap; font-size: calc(23 * var(--u)); color: var(--gold); }
 header button, summary { padding: calc(3 * var(--u)) calc(10 * var(--u)); font-size: calc(21 * var(--u)); line-height: 1.1; white-space: nowrap; color: var(--cream); background: #2f4a57; }
 .game header button { border-color: #45687a; }
@@ -128,7 +133,6 @@ details p { white-space: normal; margin: calc(10 * var(--u)) 0; }
 /* One tile for each crew member, with room for five across. */
 #party { flex: none; display: grid; grid-auto-flow: column; grid-auto-columns: calc(126 * var(--u)); gap: calc(7 * var(--u)); }
 #party button { display: flex; flex-direction: column; gap: calc(3 * var(--u)); min-width: 0; padding: calc(6 * var(--u)) calc(7 * var(--u)) calc(10 * var(--u)); text-align: left; font: calc(17.5 * var(--u)) / 0.95 var(--small); background: var(--paper); box-shadow: inset 0 calc(-6 * var(--u)) var(--shade); }
-#party button:disabled { cursor: default; color: var(--ink); }
 #party strong { font-size: calc(25 * var(--u)); line-height: 1; }
 #party .happy { color: #2c6234; }
 #party .hurt { color: #9b2418; }
@@ -178,6 +182,7 @@ details p { white-space: normal; margin: calc(10 * var(--u)) 0; }
 #result input { flex: 1; min-width: 0; box-sizing: border-box; padding: calc(5 * var(--u)) calc(10 * var(--u)); font: calc(26 * var(--u)) / 1 var(--small); color: var(--ink); background: var(--cream); border: calc(3 * var(--u)) solid var(--gold); border-radius: 0; }
 #result form button { padding: calc(5 * var(--u)) calc(14 * var(--u)); font-size: calc(24 * var(--u)); line-height: 1; background: var(--gold); }
 #result form p { flex: 0 0 100%; margin: 0; }
+.game input { user-select: text; -webkit-user-select: text; }
 #result .low { color: var(--coral); }
 #players td { white-space: nowrap; } #players td:nth-child(2) { width: 60%; }
 #result, #best { scrollbar-width: thin; scrollbar-color: #45687a transparent; }
@@ -189,3 +194,49 @@ details p { white-space: normal; margin: calc(10 * var(--u)) 0; }
 #tip { position: absolute; width: 32%; box-sizing: border-box; padding: calc(8 * var(--u)) calc(14 * var(--u)); pointer-events: none; font-size: calc(20 * var(--u)); line-height: 1.02;
   background: var(--night); border: calc(3 * var(--u)) solid var(--gold); z-index: 2; }
 #tip strong { color: var(--gold); font-size: calc(26 * var(--u)); }
+/* A tap on the description closes it. With a mouse it stays out of the way. */
+@media (hover: none) { #tip { pointer-events: auto; } }
+
+/* ---------- PHONES HELD SIDEWAYS ---------- */
+/* The text box and the crew go down the right side instead of along the bottom. That leaves room for the board to be
+   bigger, and nearly all the writing is bigger too. */
+@media (max-height: 540px) and (min-aspect-ratio: 17/10) {
+  .game { --u: min(100vw / 1494, var(--high) / 644); }
+  .game main { display: grid; grid-template: auto 1fr / calc(1200 * var(--u)) minmax(0, 1fr); column-gap: calc(10 * var(--u)); width: calc(1482 * var(--u)); height: calc(638 * var(--u)); padding: 0; margin-top: calc((var(--high) - 638 * var(--u)) / 2); }
+  .game #board { margin-top: calc(6 * var(--u)); }
+  #deck { grid-area: 1 / 2 / 3 / 3; flex-direction: column; gap: calc(8 * var(--u)); height: auto; min-height: 0; margin: 0; }
+  #log { min-height: 0; padding: calc(10 * var(--u)) calc(12 * var(--u)); }
+  #message { font-size: calc(25 * var(--u)); line-height: 1; }
+  #message.wordy { font-size: calc(22.5 * var(--u)); line-height: 0.95; }
+  #message.wordy.long { font-size: calc(20.5 * var(--u)); }
+  #actions button { flex: 1 1 auto; padding: calc(9 * var(--u)) calc(10 * var(--u)) calc(13 * var(--u)); }
+  #party { grid-auto-flow: row; grid-auto-columns: auto; gap: calc(6 * var(--u)); }
+  #party button { display: grid; grid-template-columns: auto 1fr; gap: calc(1 * var(--u)) calc(10 * var(--u)); align-items: baseline; padding: calc(5 * var(--u)) calc(10 * var(--u)) calc(10 * var(--u)); font-size: calc(21 * var(--u)); }
+  #party button > :nth-child(n + 3) { grid-column: 1 / 3; }
+  /* A longer message needs the room more than what people can do. Tapping someone shows that. */
+  #log:has(.wordy) + #party button > :nth-child(4) { display: none; }
+  .game:not([data-view="dive"]) #log:has(.wordy) + #party:has(> :nth-child(4)) button > :nth-child(3) { display: none; }
+  /* With more than three aboard there is only room for the basics. Tapping someone shows the rest. */
+  #party:has(> :nth-child(4)) button > :nth-child(4) { display: none; }
+
+  header { gap: calc(12 * var(--u)); }
+  header button, summary { padding: calc(7 * var(--u)) calc(8 * var(--u)); font-size: calc(22 * var(--u)); }
+  details[open] div { width: calc(760 * var(--u)); max-height: calc(560 * var(--u)); box-sizing: border-box; overflow-y: auto; font-size: calc(26 * var(--u)); }
+  .game:not([data-phase="crew"]) header h1 { display: none; }
+  #choices button { padding: calc(6 * var(--u)) calc(20 * var(--u)) calc(10 * var(--u)); font-size: calc(25 * var(--u)); line-height: 0.95; }
+  #choices strong { font-size: calc(35 * var(--u)); line-height: 0.95; }
+  #choices button.rest, #choices.three button.rest { font-size: calc(21 * var(--u)); }
+  #choices.three button { font-size: calc(20 * var(--u)); }
+  #choices.crew button { font-size: calc(22 * var(--u)); }
+  #choices .symbol, #choices.three .symbol { font-size: calc(21 * var(--u)); }
+  #tip { width: 46%; font-size: calc(27 * var(--u)); }
+  #tip strong { font-size: calc(33 * var(--u)); }
+  #cheer p { font-size: calc(22 * var(--u)); }
+  #result input { font-size: max(16px, calc(26 * var(--u))); }     /* an iPhone zooms in on anything smaller */
+  #result, #best { font-size: calc(22 * var(--u)); }
+}
+
+/* A phone held upright has far less room, so ask for it to be turned. */
+@media (max-width: 600px) and (orientation: portrait) {
+  .game::after { content: "Turn your phone sideways for a bigger view"; position: fixed; left: 0; right: 0; bottom: 12%; padding: 0 24px; text-align: center; font: 700 24px/1.2 var(--small); color: var(--cream); text-shadow: 2px 2px var(--night); pointer-events: none; }
+}

@@ -18,6 +18,7 @@ const HEX_COLS = 15, HEX_ROWS = 9;     // the most hexes an island can cover
 const ISLAND_X = 205, ISLAND_Y = 81;   // middle of the island's first hex
 const PANEL = 14, PANEL_TOP = 44;      // the edge around the insides of an open box, and the room above for its name
 const LONG_MESSAGE = 220;                // a message with more letters than this is written smaller
+const WORDY_MESSAGE = 110;               // and on a phone, more than this makes the crew's tiles make room for it
 const PICTURE = 32;                    // size of each picture on the sheet of items
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
@@ -1820,6 +1821,16 @@ function say(text) {
   const box = document.getElementById("message");
   box.textContent = text;
   box.classList.toggle("long", text.length > LONG_MESSAGE);
+  box.classList.toggle("wordy", text.length > WORDY_MESSAGE);
+}
+
+// Show what someone in the crew can do, beside their tile.
+function showPerson(person) {
+  const tip = document.getElementById("tip");
+  tip.hidden = false;
+  tip.children[0].textContent = person.name;
+  tip.children[1].textContent = `${person.text} Happy with: ${person.likes}. ${abilityOf(person)}`.trim();
+  Object.assign(tip.style, { left: `${99 - 100 * tip.offsetWidth / canvas.offsetWidth}%`, top: "", bottom: "2%" });
 }
 
 // Show an item's description next to it, or hide it if there is no item.
@@ -1835,7 +1846,7 @@ function showTip(piece) {
   const [x, y] = position(piece);
   const percent = (value, whole) => `${100 * value / whole}%`;
   const below = y < BOARD_H / 2;
-  tip.style.left = percent(Math.min(x, BOARD_W * 0.67), BOARD_W);
+  tip.style.left = percent(Math.min(x, BOARD_W * (0.99 - tip.offsetWidth / canvas.offsetWidth)), BOARD_W);
   tip.style.top = below ? percent(y + piece.shape.length * CELL + 8, BOARD_H) : "";
   tip.style.bottom = below ? "" : percent(BOARD_H - y + 8, BOARD_H);
 }
@@ -1905,7 +1916,7 @@ function drawParty() {
     party.replaceChildren(...crew.map(person => {
       const button = document.createElement("button");
       ["strong", "span", "span", "span", "em"].forEach(tag => button.appendChild(document.createElement(tag)));
-      button.addEventListener("click", () => selectCrew(person));
+      button.addEventListener("click", () => island || dive ? selectCrew(person) : showPerson(person));
       return button;
     }));
   }
@@ -1917,7 +1928,6 @@ function drawParty() {
     button.children[1].className = person.hurt ? "hurt" : "";
     button.children[2].className = pleased && !dive ? "happy" : "";
     button.title = person.text;
-    button.disabled = !island && !dive;
     button.setAttribute("aria-pressed", Boolean(island || dive) && person === (island || dive).selected);
   });
   if (dive && dive.plan.length) send.textContent = `Dive: ${Math.round(diveRisk())}% chance ${dive.selected.name} ${dive.selected.hurt ? "dies" : "gets hurt"}, +${divePoints(dive.plan, dive.selected)} points`;
@@ -2849,6 +2859,8 @@ function mouse(e) {
           (e.clientY - box.top) * BOARD_H / box.height];
 }
 
+const TOUCH_SLACK = 10;     // how far a finger can slip during a tap, in points on the screen
+
 // Is this point on one of an item's squares?
 function covers(piece, x, y) {
   const [px, py] = position(piece);
@@ -2891,7 +2903,9 @@ canvas.addEventListener("pointerdown", e => {
   }
   const [px, py] = position(piece);
   held = piece;
-  drag = { piece, x, y, gx: x - px, gy: y - py, startX: x, startY: y };
+  // A finger wobbles more than a mouse, so it has to go further before it counts as dragging.
+  const slack = e.pointerType === "touch" ? Math.max(8, TOUCH_SLACK * BOARD_W / canvas.offsetWidth) : 8;
+  drag = { piece, x, y, gx: x - px, gy: y - py, startX: x, startY: y, slack };
   canvas.setPointerCapture(e.pointerId);
   draw();
 });
@@ -2906,7 +2920,12 @@ canvas.addEventListener("pointermove", e => {
   draw();
 });
 
-canvas.addEventListener("pointerleave", () => showTip(null));
+// Lifting a finger counts as leaving too, and then the description has only just appeared.
+canvas.addEventListener("pointerleave", e => { if (e.pointerType !== "touch") showTip(null); });
+
+// On a touch screen the description stays until the next tap. A tap on it only closes it, and never presses what is underneath.
+document.addEventListener("pointerdown", e => { if (!document.getElementById("tip").contains(e.target)) showTip(null); }, true);
+document.getElementById("tip").addEventListener("click", () => showTip(null));
 
 canvas.addEventListener("pointerup", () => {
   const fixed = held;
@@ -2917,7 +2936,7 @@ canvas.addEventListener("pointerup", () => {
   }
   const { piece } = drag;
   // A tap without dragging shows what the item is, as there is no hovering on a phone.
-  if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < 8) {
+  if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < drag.slack) {
     drag = held = null;
     if (piece.item.holds && !piece.trader) { toggleBox(piece); draw(); return; }
     draw();
@@ -2957,4 +2976,27 @@ document.getElementById("sail").addEventListener("click", () => {
   else setSail();
 });
 document.getElementById("reset").addEventListener("click", reset);
+
+// A phone's browser bars take up a lot of the screen. Android can hide them from a button. An iPhone only does it for
+// games opened from the home screen, so there the button explains how. Opened that way, there is nothing to hide.
+function offerFullScreen() {
+  const button = document.getElementById("full"), is = query => matchMedia(query).matches;
+  if (!button || !is("(pointer: coarse)") || navigator.standalone || is("(display-mode: standalone)") || is("(display-mode: fullscreen)")) return;
+  button.hidden = false;
+  button.addEventListener("click", () => {
+    if (document.fullscreenElement) { document.exitFullscreen(); return; }
+    if (!document.fullscreenEnabled) { explainFullScreen(); return; }
+    document.documentElement.requestFullscreen().then(() => screen.orientation.lock("landscape").catch(() => {}), explainFullScreen);     // not every phone can be turned for you
+  });
+  document.addEventListener("fullscreenchange", () => { button.textContent = document.fullscreenElement ? "Exit full screen" : "Full screen"; });
+}
+
+function explainFullScreen() {
+  const tip = document.getElementById("tip");
+  tip.hidden = false;
+  tip.children[0].textContent = "Playing full screen";
+  tip.children[1].textContent = "Tap your browser's Share button, then Add to Home Screen. Open the game from its new icon and the bars are gone. Finish this voyage first, as it won't carry over.";
+  Object.assign(tip.style, { left: "27%", top: "20%", bottom: "" });
+}
+offerFullScreen();
 reset();
