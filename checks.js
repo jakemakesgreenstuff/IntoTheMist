@@ -216,9 +216,10 @@ function send(person, hex, roll) {
 
 // Keep the voyages played here off your real leaderboard.
 // Doubloons turn up at random, which would upset the checks that count what is found, so they only do in the checks about them.
-const realCoin = loadErrors ? null : strayCoin;
+const realCoin = loadErrors ? null : strayCoin, realCrab = loadErrors ? null : crabAboard;     // the same goes for Crabs
 if (!loadErrors) {
   strayCoin = () => [];
+  crabAboard = () => "";
   saveRuns = () => {};
   runs = [];
 }
@@ -2445,9 +2446,9 @@ function checkPorts() {
     return card();
   });
   check("Rest gives back every heart", () => { const person = hardy(2); rest(); return person.hurt === 0; });
-  check("The Plain Cutlass is 3 by 1, does just what the Cutlass does, and the two don't add up", () => {
+  check("The Plain Cutlass is 1 wide and 3 tall, does just what the Cutlass does, and the two don't add up", () => {
     const [plain, old] = ["Plain Cutlass", "Cutlass"].map(name => ITEMS.find(item => item.name === name));
-    if (plain.shape.join() !== "###" || plain.ashore !== old.ashore || plain.below !== old.below) return false;
+    if (plain.shape.join() !== "#,#,#" || plain.ashore !== old.ashore || plain.below !== old.below) return false;
     for (const [cargo, expected] of [[["Plain Cutlass"], 1], [["Plain Cutlass", "Cutlass"], 1], [["Plain Cutlass", "Flintlock"], ITEMS.find(item => item.name === "Flintlock").ashore]]) {
       sailWith(...cargo);
       if (Math.abs(armed("ashore") - old.ashore * expected) > 1e-9) return cargo.join();
@@ -2699,17 +2700,26 @@ function checkTrading() {
     reset();
     return box.hidden && shownScore === 0;
   });
-  check("Traders take a Doubloon as one square, like other cargo, for no points", () => {
-    sailWith("Gold Doubloon");
-    visit(trader);
-    const coin = pieces.find(p => p.item.points), planks = goods("Planks"), before = points.sold;
-    planks.shape = ["#"];
-    unstow(coin);
+  check("Traders count a Doubloon as 2, 4 or 6 squares, and give no points for it", () => {
+    const shop = { name: "Test trader", text: "", trade: { oneOf: ["Nails"], always: ["Planks", "Rope"] } };
+    for (const [name, worth, pays] of [["Bronze Doubloon", 2, 3], ["Silver Doubloon", 4, 6], ["Gold Doubloon", 6, 9]]) {
+      sailWith(name);
+      visit(shop);
+      const mine = pieces.find(p => p.item.name === name);
+      if (!mine.item.text.includes(`${worth} squares`)) return `${name} doesn't say so`;
+      unstow(mine);
+      if (deal().offered !== worth || deal().paid !== pays) return `${name} bought ${deal().paid}`;
+      const before = score(), wanted = pieces.find(p => p.trader && p.item.name === (pays > 5 ? "Planks" : "Nails"));
+      stow(wanted);
+      setSail();
+      if (phase === "trade" || pieces.includes(mine) || wanted.trader || score() !== before) return `${name} wasn't taken`;
+    }
+    sailWith("Bronze Doubloon");
+    visit(shop);
+    unstow(pieces.find(p => p.item.name === "Bronze Doubloon"));
+    stow(pieces.find(p => p.trader && p.item.name === "Planks"));
     setSail();
-    if (phase !== "trade") return "it should not be given away";
-    stow(planks);
-    setSail();
-    return phase !== "trade" && !planks.trader && !pieces.includes(coin) && points.sold === before;
+    return phase === "trade" && message().includes("Add 2 more") || "bronze shouldn't buy Planks";
   });
   check("Doubloons turn up everywhere there is loot, and better ones further out", () => {
     const quiet = strayCoin;
@@ -3503,8 +3513,93 @@ function buySupplies() {
   if (phase === "trade") setSail();      // sail on after a warning about supplies
 }
 
+function checkCrab() {
+  section = "The Crab";
+  const crab = () => pieces.filter(p => p.item.name === "Crab"), always = run => withRoll(0, run);
+  const quietly = run => { crabAboard = realCrab; try { return run(); } finally { crabAboard = () => ""; } };
+  check("Now and then a Crab climbs into an empty 2 by 2 in the hold", () => quietly(() => {
+    let seen = 0;
+    const places = new Set();
+    for (let i = 0; i < 400; i++) {
+      sailWith();
+      const words = crabAboard();
+      if (crab().length !== (words ? 1 : 0) || !holdIsLegal()) return "it doesn't fit";
+      if (words) { seen++; places.add(`${crab()[0].col},${crab()[0].row}`); if (!words.includes("Crab") || crab()[0].shape.join() !== "##,##") return "wrong Crab"; }
+    }
+    return seen > 400 * CRAB_CHANCE / 200 && seen < 400 * CRAB_CHANCE / 50 && places.size > 5 || `${seen} in 400`;
+  }));
+  check("It happens when you arrive at a stop, and the message says so", () => quietly(() => {
+    for (let i = 0; i < 300; i++) { sailWith(); visit(quietStop); if (crab().length) return message().includes("Crab") && phase === "choose"; }
+    return "it never came";
+  }));
+  check("There is only ever one Crab, and none without an empty 2 by 2", () => quietly(() => {
+    sailWith();
+    always(crabAboard);
+    always(crabAboard);
+    if (crab().length !== 1) return `${crab().length} of them`;
+    sailWith();
+    // Fill every other column, so that no space is two wide.
+    cells(hold).filter(([c, r]) => c % 2 && !pieceAt(c, r)).forEach(([col, row]) => pieces.push({ ...makePiece("Lockpick"), col, row }));
+    always(crabAboard);
+    return !crab().length;
+  }));
+  check("A Crab does nothing: no food, no trade, no points, no happiness", () => quietly(() => {
+    sailWith();
+    const before = [supply("Food"), supply("Water"), score(), cheer].join();
+    always(crabAboard);
+    if ([supply("Food"), supply("Water"), score(), cheer].join() !== before) return "it changed something";
+    visit({ name: "Test trader", text: "", trade: { oneOf: ["Nails"], always: ["Planks"] } });
+    unstow(crab()[0]);
+    return deal().offered === 0 && deal().paid === 0;
+  }));
+  check("A Crab can be thrown over the side", () => quietly(() => {
+    sailWith();
+    always(crabAboard);
+    dragOnto(crab()[0], [SIDE_X + 60, SIDE_Y + 20]);
+    return !crab().length && message().includes("Crab");
+  }));
+  check("A Crab is never found or sold", () => !JSON.stringify([EVENTS, CHEST_LOOT, CRATES, FIELDS, BONUS_LOOT, STARTING_CARGO, CACHE]).includes("Crab"));
+}
+
 function checkParrot() {
   section = "The Parrot";
+  const squawkBox = document.getElementById("squawk"), chirp = () => pieces.find(p => p.item.name === "Parrot");
+  check("A Parrot in the hold squawks in a bubble of its own, and then is quiet for a long while", () => {
+    sailWith("Parrot");
+    draw();
+    parrotTalk(1000);
+    if (squawkBox.hidden || squawkBox.textContent !== "SQUAWK!!" || getComputedStyle(squawkBox).pointerEvents !== "none") return "it should squawk";
+    if (speech || !document.getElementById("bubble").hidden) return "it should be the Parrot's own bubble";
+    // Not where it is drawn, as it is still popping up.
+    const u = canvas.offsetHeight / BOARD_H, [x, y] = position(chirp()).map(n => n * u), left = parseFloat(squawkBox.style.left), bottom = parseFloat(squawkBox.style.top) + squawkBox.offsetHeight;
+    if (x + CELL * u / 2 < left || x + CELL * u / 2 > left + squawkBox.offsetWidth || bottom > y || bottom < y - 40 * u) return "it should be just above the Parrot";
+    parrotTalk(1000 + 1000 * SQUAWK.stays + 1);
+    if (!squawkBox.hidden) return "it should stop";
+    parrotTalk(1000 + 1000 * (SQUAWK.stays + SQUAWK.fewest) - 1);
+    if (!squawkBox.hidden || SQUAWK.fewest < 60) return "it should be rare";
+    parrotTalk(2000 + 1000 * (SQUAWK.stays + SQUAWK.most));
+    return !squawkBox.hidden;
+  });
+  check("Nothing squawks without a Parrot in the hold, on an island, or when the voyage is over", () => {
+    const silent = () => { squawk = null; nextSquawk = 0; draw(); parrotTalk(5000); return squawkBox.hidden; };
+    sailWith();
+    if (!silent()) return "without one";
+    sailWith("Parrot");
+    visit(EVENTS.find(event => event.island));
+    if (!silent()) return "on an island";
+    sailWith("Parrot");
+    nextSquawk = 0;
+    parrotTalk(5000);
+    throwOver(chirp());
+    draw();
+    if (!squawkBox.hidden) return "after it has gone";
+    sailWith("Parrot");
+    nextSquawk = 0;
+    parrotTalk(5000);
+    endVoyage("Sank");
+    draw();
+    return squawkBox.hidden;
+  });
   // Land on islands until there is a parrot that can be walked to.
   const findParrot = () => {
     for (let i = 0; i < 400; i++) {
@@ -3898,6 +3993,7 @@ function checkVoyages() {
     return true;
   };
   strayCoin = realCoin;
+  crabAboard = realCrab;
   check("60 careful voyages play through to the end", () => playMany(true));
   check("60 reckless voyages play through to the end", () => playMany(false));
 }
@@ -3914,7 +4010,7 @@ function runChecks() {
   canvas.setPointerCapture = () => {};   // the real one only works for a real mouse
   checkData();
   if (results.some(result => result.problem)) return "The game's rules weren't checked, because the lists need fixing first.";
-  [checkHold, checkDamage, checkCrew, checkAbilities, checkRecruits, checkScore, checkOnline, checkAreas, checkStrangeThings, checkRelics, checkSailing, checkAdrift, checkTrading, checkPorts, checkIslands, checkDives, checkBoxes, checkStorm, checkParrot, checkCampfire, checkCards, checkNight, checkVoyages].forEach(run => run());
+  [checkHold, checkDamage, checkCrew, checkAbilities, checkRecruits, checkScore, checkOnline, checkAreas, checkStrangeThings, checkRelics, checkSailing, checkAdrift, checkTrading, checkPorts, checkIslands, checkDives, checkBoxes, checkStorm, checkParrot, checkCrab, checkCampfire, checkCards, checkNight, checkVoyages].forEach(run => run());
   reset();
   return "";
 }

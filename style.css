@@ -168,15 +168,17 @@ details p { white-space: normal; margin: calc(10 * var(--u)) 0; }
 
 /* What the crew say now and again. It can cover things up, but never gets in the way of a click. --tail is where it points from. */
 #deck { position: relative; }
-#bubble { position: absolute; z-index: 4; box-sizing: border-box; width: max-content; max-width: calc(250 * var(--u)); margin: calc(-10 * var(--u)) 0 0; padding: calc(7 * var(--u)) calc(12 * var(--u)) calc(9 * var(--u)); pointer-events: none;
+.bubble { position: absolute; z-index: 4; box-sizing: border-box; width: max-content; max-width: calc(250 * var(--u)); margin: calc(-10 * var(--u)) 0 0; padding: calc(7 * var(--u)) calc(12 * var(--u)) calc(9 * var(--u)); pointer-events: none;
   font-size: calc(22 * var(--u)); line-height: 1; color: var(--ink); background: #fffbe8; border: calc(3 * var(--u)) solid var(--night); animation: pop 0.25s steps(3); }
-#bubble::before, #bubble::after { content: ""; position: absolute; left: var(--tail); top: 100%; width: calc(22 * var(--u)); height: calc(15 * var(--u)); margin-left: calc(-11 * var(--u)); background: var(--night); clip-path: polygon(0 0, 100% 0, 50% 100%); }
-#bubble::after { width: calc(14 * var(--u)); height: calc(10 * var(--u)); margin-left: calc(-7 * var(--u)); margin-top: -1px; background: #fffbe8; }
+.bubble::before, .bubble::after { content: ""; position: absolute; left: var(--tail); top: 100%; width: calc(22 * var(--u)); height: calc(15 * var(--u)); margin-left: calc(-11 * var(--u)); background: var(--night); clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.bubble::after { width: calc(14 * var(--u)); height: calc(10 * var(--u)); margin-left: calc(-7 * var(--u)); margin-top: -1px; background: #fffbe8; }
 #bubble.beside { margin: 0 0 0 calc(-10 * var(--u)); max-width: calc(330 * var(--u)); font-size: calc(28 * var(--u)); }
 #bubble.beside::before, #bubble.beside::after { left: 100%; top: var(--tail); width: calc(15 * var(--u)); height: calc(22 * var(--u)); margin: calc(-11 * var(--u)) 0 0; clip-path: polygon(0 0, 100% 50%, 0 100%); }
 #bubble.beside::after { width: calc(10 * var(--u)); height: calc(14 * var(--u)); margin: calc(-7 * var(--u)) 0 0 -1px; }
+/* The Parrot has one of its own, over the hold. */
+#squawk { margin: 0; font-size: calc(28 * var(--u)); font-weight: 700; color: #b3261a; }
 @keyframes pop { from { transform: scale(0.4); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { #bubble, #gain { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .bubble, #gain { animation: none; } }
 
 /* The Relics left on an altar, in the space under the boat. */
 #powers { position: absolute; left: 2%; bottom: 0; width: 49%; display: flex; flex-direction: column; align-items: flex-start; gap: calc(2 * var(--u)); margin: 0; padding: 0; list-style: none; font-size: calc(15.5 * var(--u)); line-height: calc(18 * var(--u)); white-space: nowrap; }

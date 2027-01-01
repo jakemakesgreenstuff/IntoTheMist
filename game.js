@@ -82,6 +82,8 @@ let lastSaid = "";                     // so that nobody repeats it straight awa
 let shownScore = 0;                    // the score when it was last drawn, to spot it going up
 let gain = null;                       // the points that have just been won, and when to stop showing them
 let hintsGiven = [];                   // the hints they have already given on this voyage
+let squawk = null;                     // the Parrot that is squawking, and until when
+let nextSquawk = 0;                    // when it is next due to
 let nextSpeech = 0;                    // when the next speech bubble is due, by the clock of performance.now()
 let cheerNews = [];                    // what has changed that since the last stop, as [why, amount] pairs
 let lessThirsty = 0;                   // how much less Water the next stop needs, if they have drunk Grog since the last one
@@ -123,7 +125,8 @@ function reset() {
   cheer = CHEER.start;
   atSea = 0;
   hintsGiven = [];
-  speech = null;
+  speech = squawk = null;
+  nextSquawk = 0;
   cheerNews = [];
   points = { danger: 0, chests: 0, recruits: 0, sold: 0 };
   thisRun = posting = null;
@@ -683,7 +686,16 @@ function throwOver(piece) {
   if (openBox === piece) openBox = null;
   points.sold += worth || 0;
   document.getElementById("choices").shown = null;     // the cards may depend on what is aboard
-  say(piece.item.name === "Parrot" ? "The Parrot says something very rude, and flies off." : worth ? `Sold the ${piece.item.name}. +${worth} points.` : `Thrown overboard: ${looksOf(piece).name}${inside ? ", and everything in it" : ""}.`);
+  say(piece.item.name === "Parrot" ? "The Parrot says something very rude, and flies off." : piece.item.name === "Crab" ? "The Crab goes back over the side, waving its claws." : worth ? `Sold the ${piece.item.name}. +${worth} points.` : `Thrown overboard: ${looksOf(piece).name}${inside ? ", and everything in it" : ""}.`);
+}
+
+// Now and then a Crab makes itself at home in an empty space in the hold. Returns what to tell the player.
+function crabAboard() {
+  const crab = makePiece("Crab"), room = cells(hold).filter(([c, r]) => fits(crab, c, r));
+  if (!room.length || pieces.some(p => p.item.name === "Crab") || Math.random() * 100 >= CRAB_CHANCE) return "";
+  [crab.col, crab.row] = pickRandom(room);
+  pieces.push(crab);
+  return "A Crab has climbed aboard. ";
 }
 
 function hopsToBrew(name) {
@@ -810,9 +822,33 @@ function drawSpeech() {
   const beside = getComputedStyle(deck).flexDirection === "column", middle = box.left + box.width / 2 - edge.left;
   const left = beside ? box.left - edge.left - bubble.offsetWidth : Math.min(middle - bubble.offsetWidth / 2, edge.width - bubble.offsetWidth);     // it stays on the screen
   const top = beside ? Math.min(box.top + box.height / 2 - bubble.offsetHeight / 2, edge.bottom - bubble.offsetHeight) - edge.top : box.top - edge.top - bubble.offsetHeight;
-  bubble.className = beside ? "beside" : "";
+  bubble.classList.toggle("beside", beside);
   Object.assign(bubble.style, { left: `${left}px`, top: `${top}px` });
   bubble.style.setProperty("--tail", `${beside ? box.top + box.height / 2 - edge.top - top : middle - left}px`);
+}
+
+// The Parrot speaks for itself, but not often. This runs all the time too. A new one squawks straight away.
+function parrotTalk(now = performance.now()) {
+  const parrot = pieces.find(p => p.item.name === "Parrot" && onDeck(p) && !p.trader);
+  const quiet = !parrot || island || dive || ["crew", "dock", "over"].includes(phase);
+  if (squawk && (quiet || squawk.parrot !== parrot || now > squawk.until)) squawk = null;
+  else if (!squawk && !quiet && now > nextSquawk) {
+    squawk = { parrot, until: now + 1000 * SQUAWK.stays };
+    nextSquawk = squawk.until + 1000 * (SQUAWK.fewest + Math.random() * (SQUAWK.most - SQUAWK.fewest));
+  } else return;
+  drawSquawk();
+}
+
+// Its bubble sits just above it in the hold, and waits out of sight while it is being dragged.
+function drawSquawk() {
+  const bubble = document.getElementById("squawk");
+  bubble.hidden = !squawk || !pieces.includes(squawk.parrot) || !onDeck(squawk.parrot) || Boolean(island || dive || drag && drag.piece === squawk.parrot) || phase === "over";
+  if (bubble.hidden) return;
+  bubble.textContent = SQUAWK.text;
+  const [x, y] = position(squawk.parrot), u = canvas.offsetHeight / BOARD_H, middle = (x + CELL / 2) * u;
+  const left = Math.max(4 * u, middle - bubble.offsetWidth / 2);
+  Object.assign(bubble.style, { left: `${left}px`, top: `${(y - 12) * u - bubble.offsetHeight}px` });
+  bubble.style.setProperty("--tail", `${middle - left}px`);
 }
 
 // A happy crew turn up more Relics, and an unhappy one miss them. Returns the finds with any changes made.
@@ -1746,7 +1782,7 @@ function deal() {
   const squares = list => list.reduce((n, p) => n + cells(p.shape).length, 0);
   const taking = pieces.filter(p => p.trader && inHold(p));
   const giving = pieces.filter(p => !p.trader && !inHold(p));
-  const offered = squares(giving), free = Math.floor(offered / FREE_SQUARE) + haggled();
+  const offered = giving.reduce((n, p) => n + (p.item.worth ?? cells(p.shape).length), 0), free = Math.floor(offered / FREE_SQUARE) + haggled();
   return { taking, giving, cost: squares(taking), offered, free, paid: offered + free };
 }
 
@@ -2103,7 +2139,7 @@ function visit(event) {
   cheerNews = [];
   const knownWorries = crew.flatMap(worriesOf);
   atSea = event.island || event.port ? 0 : atSea + 1;
-  const news = worsenLeaks() + feedCrew() + passTime();
+  const news = worsenLeaks() + feedCrew() + passTime() + crabAboard();
   if (crew.flatMap(worriesOf).some(worry => !knownWorries.includes(worry))) nextSpeech = Math.min(nextSpeech, performance.now() + 3000);     // they soon speak up about something new
   if (event.island) {
     openIsland(event, news);
@@ -2382,6 +2418,7 @@ function drawParty() {
     + (bridgesNeeded(island.route).length ? ", uses up Planks" : "") + (parrotsOn(island.route).length ? ", might tame the parrot" : "") + (fireOn(island.route) ? ", rest by the campfire" : "") + (reward ? `, +${reward} points` : "")
     + (isAltar(island.route[island.route.length - 1]) && aboard("Relic") && !(AREAS[area].night && island.land.get(hexKey(island.altar)).unseen) ? ", leaves the Relic" : "");
   drawSpeech();
+  drawSquawk();
 }
 
 // A table with one row for each list of words. "now" is the row to pick out, if any.
@@ -3681,8 +3718,8 @@ document.getElementById("sail").addEventListener("click", () => {
   else setSail();
 });
 document.getElementById("reset").addEventListener("click", reset);
-window.addEventListener("resize", () => { drawSpeech(); showGain(); });
-setInterval(() => { if (!document.hidden) { chatter(); if (gain) showGain(); } }, 250);
+window.addEventListener("resize", () => { drawSpeech(); drawSquawk(); showGain(); });
+setInterval(() => { if (!document.hidden) { chatter(); parrotTalk(); if (gain) showGain(); } }, 250);
 
 // A phone's browser bars take up a lot of the screen. Android can hide them from a button. An iPhone only does it for
 // games opened from the home screen, so there the button explains how. Opened that way, there is nothing to hide.

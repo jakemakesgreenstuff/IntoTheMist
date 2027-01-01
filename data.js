@@ -37,6 +37,7 @@ const PUMP_SLOWS = 1;
 // Traders sell the ones that count as a "Storage box", and nobody else has them.
 // "picture" is its place on the sheet art/items.png, which has 8 pictures in each row: 0 to 7, then 8 to 15 and so on.
 // "points" is what it can be sold for, at any time. This isn't multiplied by the distance.
+// "worth" is how many squares a trader counts it as, if that isn't the space it takes up.
 // "notWith" is an ability from CREW: the item never turns up while someone aboard has it.
 // "areas" limits an item to the islands of those AREAS, counting from 1. Without it, the item can turn up in any of them.
 // "ashorePicture" is what it looks like lying on an island, if that is different: a place on the sheet art/crates.png.
@@ -67,12 +68,12 @@ const ITEMS = [
     text: "Locked tight." },
   { name: "Lockpick",    color: "#8c9aa5", picture: 74, at: [-0.29, -0.29, 1.57, 1.57], shape: ["#"], notWith: "picksLocks",
     text: "Drag it onto a locked Chest to open it. It only works once, then it snaps." },
-  { name: "Bronze Doubloon", color: "#c07a3e", picture: 83, at: [-0.25, -0.25, 1.5, 1.5], shape: ["#"], counts: "Doubloon", points: 100,
-    text: "Round, worn, and somebody has bitten it. Drag it over the side to sell it for 100 points, or trade it like other cargo." },
-  { name: "Silver Doubloon", color: "#aab8c2", picture: 84, at: [-0.25, -0.25, 1.5, 1.5], shape: ["#"], counts: "Doubloon", points: 300,
-    text: "Six sides, and a face nobody recognises. Drag it over the side to sell it for 300 points, or trade it like other cargo." },
-  { name: "Gold Doubloon", color: "#efb935", picture: 85, at: [-0.25, -0.25, 1.5, 1.5], shape: ["#"], counts: "Doubloon", points: 500,
-    text: "Five sides, and far too warm to the touch. Drag it over the side to sell it for 500 points, or trade it like other cargo." },
+  { name: "Bronze Doubloon", color: "#c07a3e", picture: 83, at: [-0.25, -0.25, 1.5, 1.5], shape: ["#"], counts: "Doubloon", points: 100, worth: 2,
+    text: "Round, worn, and somebody has bitten it. Drag it over the side to sell it for 100 points, or offer it to a trader, who counts it as 2 squares." },
+  { name: "Silver Doubloon", color: "#aab8c2", picture: 84, at: [-0.25, -0.25, 1.5, 1.5], shape: ["#"], counts: "Doubloon", points: 300, worth: 4,
+    text: "Six sides, and a face nobody recognises. Drag it over the side to sell it for 300 points, or offer it to a trader, who counts it as 4 squares." },
+  { name: "Gold Doubloon", color: "#efb935", picture: 85, at: [-0.25, -0.25, 1.5, 1.5], shape: ["#"], counts: "Doubloon", points: 500, worth: 6,
+    text: "Five sides, and far too warm to the touch. Drag it over the side to sell it for 500 points, or offer it to a trader, who counts it as 6 squares." },
   { name: "Hook",        color: "#64a08a", shape: ["##", "##", "##"],
     text: "Lets your crew haul themselves over rocky ground, and it's never used up.",
     qualities: [
@@ -119,13 +120,15 @@ const ITEMS = [
     text: "Cooks any raw Food touching it, which takes one stop or a rest at anchor. Cooked food goes twice as far, and cheers up the crew." },
   { name: "Parrot",      color: "#d8392f", picture: 86, at: [-0.58, -0.05, 2.03, 2.03], shape: ["#", "#"],
     text: "Loud, colourful and always hungry. Cheers the crew up by 2 at every stop, and eats 1 extra Food." },
+  { name: "Crab",        color: "#c8323c", picture: 91, at: [-0.09, -0.2, 2.19, 2.19], shape: ["##", "##"], worth: 0,
+    text: "It climbed aboard and it isn't leaving. It does nothing at all, and no trader wants it. Drag it over the side to be rid of it." },
   { name: "Nails",       color: "#8a959c", picture: 68, at: [-0.31, -0.85, 2.61, 2.61], shape: ["##"], repairs: true,
     text: "Small, sharp and useful. Each square patches one damaged hull square, just like Planks." },
   { name: "Loose Planks", color: "#8d5f3a", picture: 1, ashorePicture: 13, at: [-0.23, -0.23, 2.46, 2.46], shape: ["##", "##"], repairs: true,
     text: "Pulled from a broken heap on the beach, and fine for patching. Each square mends one damaged hull square. Too short to bridge a ravine." },
   { name: "Cutlass",     color: "#b9c6cc", picture: 64, at: [-0.15, -1.72, 4.31, 4.31], shape: ["####"], counts: "Weapon", ashore: 0.75, below: 0.9,
     text: "A quarter less risk for the crew ashore, and a little less on dives." },
-  { name: "Plain Cutlass", color: "#a3adb3", picture: 90, at: [-0.09, -1.14, 3.28, 3.28], shape: ["###"], counts: "Weapon", sameAs: "Cutlass", unique: true, ashore: 0.75, below: 0.9,
+  { name: "Plain Cutlass", color: "#a3adb3", picture: 90, at: [-1.14, -0.19, 3.28, 3.28], shape: ["#", "#", "#"], counts: "Weapon", sameAs: "Cutlass", unique: true, ashore: 0.75, below: 0.9,
     text: "No frills, and no shine either, but it has been kept very sharp. A quarter less risk for the crew ashore, and a little less on dives. Carrying a second Cutlass doesn't help." },
   { name: "Flintlock",   color: "#a0714c", picture: 65, at: [-0.29, -0.44, 2.58, 2.58], shape: ["##", "#."], counts: "Weapon", ashore: 0.8, below: 0.8,
     text: "A fifth less risk for the crew, ashore and on dives. Nobody asks how it fires under water." },
@@ -252,6 +255,12 @@ const CHEER = {
 // the count starts again.
 const LAND_STOPS = 3;
 
+// The chance, as a percentage, that a Crab climbs aboard at each stop. It needs an empty space of 2 by 2, and there is only ever one at a time.
+const CRAB_CHANCE = 15;
+
+// What the Parrot says when it is in the hold, which isn't often. The seconds are like the ones in SPEECH_SECONDS below.
+const SQUAWK = { text: "SQUAWK!!", fewest: 90, most: 240, stays: 3 };
+
 // What the crew say in their speech bubbles, for each thing that can be on their minds. When nothing is wrong they say something
 // "happy" if they are, or "quiet" if not. The seconds are how long there is between bubbles, at least and at most, and how long each one stays.
 const SPEECH = {
@@ -294,6 +303,7 @@ const HINTS = [
   { text: "Ghosts trade fairly, but it always costs you.", offer: "Ghost Ship" },
   { text: "The sharks move after every dive.", offer: "Storm Wreck" },
   { text: "Drag a Lockpick onto that Chest.", carry: "Chest", turnsUp: "Lockpick" },
+  { text: "Traders love a Doubloon. Gold most of all.", offer: "Trade Post", carry: "Doubloon" },
   { text: "Drop that Doubloon overboard to sell it.", carry: "Doubloon" },
   { text: "Hops and a Cask make Grog.", carry: "Hops" },
   { text: "One Hop and a Cask make a Half Pint.", carry: "Single Hop" },
