@@ -106,12 +106,18 @@ const ITEMS = [
     text: "Cook it beside a Stove. Eaten raw, it upsets the whole crew." },
   { name: "Hops",        color: "#a4c24a", picture: 20, at: [-0.26, -0.24, 2.52, 2.34], shape: ["##", "##"],
     text: "Fresh and bitter. With a Cask and some Water aboard, they can be brewed into Grog. It takes until the next stop, or a rest at anchor." },
+  { name: "Single Hop",  color: "#8fbf3f", picture: 55, at: [-0.18, -0.12, 1.35, 1.25], shape: ["#"],
+    text: "Just the one. With a Cask and 1 square of Water aboard, it brews a Half Pint." },
   { name: "Cask",        color: "#8f6b45", picture: 21, at: [-0.1, -0.42, 3.2, 2.75], shape: ["###", "###"],
-    text: "Brews Grog from Hops and 2 squares of Water, by the next stop or while you rest at anchor. It's never used up." },
+    text: "Brews Grog from Hops and 2 squares of Water, or a Half Pint from a Single Hop and 1, by the next stop or while you rest at anchor. It's never used up." },
   { name: "Grog",        color: "#e0a640", picture: 22, at: [-0.4, -0.34, 2.71, 2.52], shape: ["##", "##"],
     text: "Share it out to cheer up the whole crew and cure their seasickness for a while. The next stop needs 2 squares less Water." },
+  { name: "Half Pint",   color: "#9aa7b3", picture: 89, at: [-0.2, -0.19, 1.35, 1.3], shape: ["#"],
+    text: "A very small Grog. Share it out to cheer the crew up a little and cure their seasickness for a while. The next stop needs 1 square less Water." },
   { name: "Stove",       color: "#a7a3b8", picture: 23, at: [-0.23, -0.22, 2.46, 2.32], shape: ["##", "##"], fixed: true,
     text: "Cooks any raw Food touching it, which takes one stop or a rest at anchor. Cooked food goes twice as far, and cheers up the crew." },
+  { name: "Parrot",      color: "#d8392f", picture: 86, at: [-0.58, -0.05, 2.03, 2.03], shape: ["#", "#"],
+    text: "Loud, colourful and always hungry. Cheers the crew up by 2 at every stop, and eats 1 extra Food." },
   { name: "Nails",       color: "#8a959c", picture: 68, at: [-0.31, -0.85, 2.61, 2.61], shape: ["##"], repairs: true,
     text: "Small, sharp and useful. Each square patches one damaged hull square, just like Planks." },
   { name: "Loose Planks", color: "#8d5f3a", picture: 1, ashorePicture: 13, at: [-0.23, -0.23, 2.46, 2.46], shape: ["##", "##"], repairs: true,
@@ -128,6 +134,8 @@ const ITEMS = [
     text: "Bigger on the inside. Click it to open it. Holds any Food, and the crew can eat straight out of it. Nothing in here will cook." },
   { name: "Wood Crate",  color: "#8d5f3a", picture: 71, at: [-0.18, -0.37, 3.27, 2.63], shape: ["###", "###"], counts: "Storage box", holds: ["Planks", "Loose Planks", "Nails"], grid: [4, 4],
     text: "Bigger on the inside. Click it to open it. Holds Planks, Loose Planks and Nails." },
+  { name: "Grain Sack",  color: "#cdb891", picture: 88, at: [-0.25, -0.18, 2.5, 2.22], shape: ["##", "##"], counts: "Storage box", holds: ["Hops", "Single Hop"], grid: [4, 4],
+    text: "Bigger on the inside. Click it to open it. Holds Hops and nothing else. They can be brewed without taking them out." },
   { name: "Wicker Basket", color: "#b98a4e", picture: 9, crate: true, at: [-0.35, -0.35, 2.65, 2.65], shape: ["##", "##"], areas: [3], holds: ["Anything"], grid: [3, 3],
     text: "Bigger on the inside, and nobody can say who wove it. Click it to open it. Holds anything that fits, except Hammocks and other boxes. Nothing in here will cook." },
 ];
@@ -212,8 +220,11 @@ const CHEER = {
   short: -5,         // not enough Food or Water, for each one
   raw: -5,           // eating raw food
   cooked: 3,         // eating a cooked meal
+  parrot: 2,         // for each Parrot aboard. It counts at every stop too
   grog: 10,          // sharing the Grog
+  halfPint: 3,       // sharing a Half Pint
   rest: 4,           // dropping anchor
+  campfire: 4,       // finding a campfire ashore
   injury: -2,        // someone getting hurt
   death: -10,        // someone being lost
   recruit: 3,        // someone new joining
@@ -267,7 +278,11 @@ const HINTS = [
   { text: "Drag a Lockpick onto that Chest.", carry: "Chest", turnsUp: "Lockpick" },
   { text: "Drop that Doubloon overboard to sell it.", carry: "Doubloon" },
   { text: "Hops and a Cask make Grog.", carry: "Hops" },
+  { text: "One Hop and a Cask make a Half Pint.", carry: "Single Hop" },
   { text: "That Relic belongs on an altar.", carry: "Relic" },
+  { text: "A campfire ashore is as good as a rest." },
+  { text: "Walk up to a parrot, and it might come with us." },
+  { text: "That Parrot eats as much as I do.", carry: "Parrot" },
 ];
 const HINT_CHANCE = { worried: 30, calm: 60 };
 const SPEECH_SECONDS = { fewest: 40, most: 64, stays: 5 };
@@ -289,7 +304,8 @@ const CHEER_LEVELS = [
   { from: 90, name: "Devoted",  mood: "Happy", reds: 0.6, relics: 0.3, injuries: 1, shrug: 20, text: "May shrug off injuries, more Relics, fewer red stops" },
 ];
 
-// What can be inside a locked Chest, from common to rare. A bigger "chance" makes something more likely. COIN_IN_CHEST is the
+// What can be inside a locked Chest, from common to rare. A bigger "chance" makes something more likely. RELIC_IN_CHEST is the
+// chance, as a percentage, that one of the things in there is a Relic, until they have all been found. COIN_IN_CHEST is the
 // chance, as a percentage, of a Doubloon as well. GEAR_HELP is the chance that it holds something the next area needs, if you
 // have none aboard. CHEST_ITEMS is the fewest and most items in there, not counting the Doubloon.
 const CHEST_LOOT = [
@@ -301,8 +317,8 @@ const CHEST_LOOT = [
   { name: "Cutlass", chance: 4 },
   { name: "Flintlock", chance: 3 },
   { name: "Harpoon", chance: 3 },
-  { name: "Relic", chance: 8 },
 ];
+const RELIC_IN_CHEST = 20;
 const COIN_IN_CHEST = 50;
 const GEAR_HELP = 80;
 const CHEST_ITEMS = [1, 2];
@@ -333,6 +349,12 @@ const COOKED_WORTH = 2;
 // need at the stop after drinking it.
 const BREW_WATER = 2;
 const GROG_SAVING = 2;
+// What the Cask can make, best first. "from" turns into "makes", which has to be the same shape. "water" is the squares of Water it takes,
+// "saves" is how much less Water the next stop needs after drinking it, and "cheer" is how happy it makes the crew.
+const BREWS = [
+  { from: "Hops", makes: "Grog", water: BREW_WATER, saves: GROG_SAVING, cheer: CHEER.grog },
+  { from: "Single Hop", makes: "Half Pint", water: 1, saves: 1, cheer: CHEER.halfPint },
+];
 
 // Dropping anchor to rest, instead of sailing to a new place. It uses this share of the Food and Water that the next stop
 // would, rounded up, and heals everyone who is hurt. The symbols are places on art/stops.png.
@@ -440,23 +462,29 @@ const BONUS_LOOT = ["Food", "Water", "Food", "Water", "Planks", "Hops"];
 const GROUND = ["sand", "grass", "rock", "ravine", "bridge", "fog", "paving", "altar", "hops", "chickens", "pigs", "goats", "trodden"];
 // What is scattered over the islands. These are only for show. The numbers are places on art/props.png, which has 8 in each
 // row, so 0 to 7 are the first row. "palms" and "trees" are places in the row of trees on art/island.png. Not used yet: 5 a
-// wild pig, 18 and 19 cows, 45 pebbles, 54 coconuts, 55 a bottle, 57 an anchor, 63 a campfire.
+// wild pig, 18 and 19 cows, 45 pebbles, 54 coconuts, 55 a bottle, 57 an anchor.
 const SCENERY = {
   rocks: [40, 41, 42, 43, 44, 46, 47],
   shrubs: [24, 25, 26, 27, 28, 29, 30, 31, 32, 34, 35, 36, 37, 38, 39, 58],
-  animals: [59, 60],
+  animals: [60],
   beach: [33, 33, 48, 49, 50, 51, 52, 53, 56],
   logs: [61, 62],
   palms: [0, 1, 2, 3, 4],
   trees: [0, 3, 5, 5, 6, 7, 7],
 };
 
+// Every island has a parrot, unless there is one aboard already. PARROT is its place on art/props.png. Anyone who walks up to it has TAME_CHANCE, as a
+// percentage, of bringing it back as an item. Otherwise it flies away. Each one aboard eats PARROT_EATS more Food at every stop.
+// On an island it stands on a red case, so that it stands out. PARROT_CASE is the place of that on art/items.png.
+const CAMPFIRE = 63;     // its place on the same sheet
+const PARROT = 59, PARROT_CASE = 87, TAME_CHANCE = 10, PARROT_EATS = 1;
+
 // Patches of ground on islands. Crossing one gives you something, once each visit: "gives" lists what
 // it can be, with the chance of each as a percentage, which add up to 100. "ground" is its
 // row above, and "pictures" are what stands on its hexes, from art/props.png.
 // With "animals: true" only one of its hexes has a picture, so there is one animal to each field.
 const FIELDS = [
-  { name: "Hop Field", always: [2, 3, 4, 5], gives: [{ chance: 100, finds: ["Hops"] }], ground: "hops", pictures: [21, 23, 20, 22] },
+  { name: "Hop Field", always: [2, 3, 4, 5], gives: [{ chance: 70, finds: ["Hops"] }, { chance: 30, finds: ["Single Hop", "Single Hop"] }], ground: "hops", pictures: [21, 23, 20, 22] },
   { name: "Chicken Run", gives: [{ chance: 45, finds: ["Raw Chicken"] }, { chance: 45, finds: ["Raw Chicken Leg", "Raw Chicken Leg"] }, { chance: 10, finds: ["Raw Chicken Leg"] }], ground: "chickens", animals: true, pictures: [12, 17, 15, 14, 13, 16] },
   { name: "Pig Wallow", gives: [{ chance: 50, finds: ["Raw Pork"] }, { chance: 50, finds: ["Raw Pork Leg"] }], ground: "pigs", animals: true, pictures: [4, 1, 2, 3, 0] },
   { name: "Goat Hill", gives: [{ chance: 50, finds: ["Raw Goat"] }, { chance: 50, finds: ["Raw Goat Leg"] }], ground: "goats", animals: true, pictures: [6, 8, 10, 11, 9, 7] },
@@ -512,6 +540,7 @@ const LURED = { Happy: 0, Content: 20, Unhappy: 70 };
 //   "fields" is how many different FIELDS the island has, picked at random.
 //   "pickups" are items lying in the open. You can only find each one once in a voyage.
 //   "sometimes" lists items that might be lying in the open, with the chance of each as a percentage. These can be found again.
+//   "campfire" is the chance, as a percentage, of a campfire. Walking to it heals everyone and cheers them up, once each visit.
 //   "washedUp" is the fewest and the most heaps of broken planks on its beaches. Each one gives Loose Planks.
 //   "fog: true" hides rocks and ravines until the crew are next to them. "shifts: true" moves them after every trip.
 // A wreck has "dive" instead: "risk" is the chance of getting hurt per hex at the surface, as a percentage, which goes up with
@@ -562,10 +591,10 @@ const EVENTS = [
   // ----- Calm waters -----
   { name: "Quiet Island", kind: "island", tag: "Island", symbol: 0, areas: [1, 5], called: "{name}", text: "A quiet island. Palm trees, a still beach, and no footprints.",
     names: ["Parrot's Rest", "Little Biscuit", "Saint Agnes", "Turtleback", "Widow's Garden"],
-    island: { risk: 2, rocks: 0.18, sometimes: { Lockpick: 40, Water: 20 }, washedUp: [1, 2], fields: 1, chests: ["Food crate", "Crate", "Chest"] } },
+    island: { risk: 2, rocks: 0.18, campfire: 20, sometimes: { Lockpick: 40, Water: 20 }, washedUp: [1, 2], fields: 1, chests: ["Food crate", "Crate", "Chest"] } },
   { name: "Overgrown Island", kind: "island", tag: "Jungle", symbol: 1, areas: [1, 5], called: "{name}", text: "An overgrown island. Something in the trees goes quiet as you land.",
     names: ["Bramble Cay", "Old Tangle", "Green Molly", "The Thicket", "Snakeroot"],
-    island: { risk: 4, rocks: 0.28, sometimes: { Lockpick: 40, Water: 20 }, washedUp: [1, 2], lush: 1.8, fields: 1, ravine: true, hidden: ["Chest"], chests: ["Food crate", "Crate", "Crate", "Chest"] } },
+    island: { risk: 4, rocks: 0.28, campfire: 20, sometimes: { Lockpick: 40, Water: 20 }, washedUp: [1, 2], lush: 1.8, fields: 1, ravine: true, hidden: ["Chest"], chests: ["Food crate", "Crate", "Crate", "Chest"] } },
   { name: "Stranded Shipwreck", tag: "Shipwreck", symbol: 2, areas: [1, 5], rarity: { 5: 0.5 }, called: "The wreck of the {ship}", text: "She {fate}. Her lamps are still lit.", 
     dive: { risk: 1.2, timbers: 4, empties: 2, lying: ["Cannon"], loot: ["Planks", "Food", "Pump", "Planks", "Hook"], hidden: "Chest", strange: "Chest" } },
   { name: "Narrow Reef", tag: "Reef", symbol: 3, areas: [1], called: "{name}", text: "A gap in the reef, with something glinting beyond it.",
@@ -602,12 +631,12 @@ const EVENTS = [
   ] },
   { name: "Trade Post", kind: "trader", tag: "Trader", symbol: 10, areas: [1, 2], called: "{name}", text: "A trade post. Lanterns on a jetty, and someone waving you in.",
     names: ["The Rusty Anchor", "Honest Tom's", "Barnacle Bess's", "The Last Lantern"],
-    trade: { oneOf: ["Food", "Water"], always: ["Nails", "Cannonballs", "Pump", "Storage box"] } },
+    trade: { oneOf: ["Food", "Water"], always: ["Nails", "Cannonballs", "Pump", "Cask", "Storage box"] } },
 
   // ----- The mist -----
   { name: "Fogbound Island", kind: "island", tag: "Foggy island", symbol: 11, areas: [2], called: "{name}", text: "An island wrapped in fog. You can only see the ground around your feet.",
     names: ["Lost Sunday", "Grey Hannah", "The Muffled Isle", "Nobody's Acre", "Whisper Cay"],
-    island: { risk: 3, rocks: 0.22, sometimes: { Lockpick: 40, Water: 20 }, washedUp: [1, 2], fields: 2, fog: true, pickups: ["Stove"], chests: ["Food crate", "Crate", "Chest"] } },
+    island: { risk: 3, rocks: 0.22, campfire: 20, sometimes: { Lockpick: 40, Water: 20 }, washedUp: [1, 2], fields: 2, fog: true, pickups: ["Stove"], chests: ["Food crate", "Crate", "Chest"] } },
   { name: "Whirlpool", tag: "Whirlpool", symbol: 12, areas: [2, 4, 5], threat: true, called: "{name}", text: "A whirlpool, turning slowly. It has swallowed better ships than yours.",
     names: ["The Drain", "Old Dizzy", "The Devil's Teacup", "Mother's Spoon"], outcomes: [
     { chance: 40, text: "It spins you round and spits you out, along with someone else's cargo.", finds: ["Chest", "Food", "Water", "Lamp"], spin: true },
@@ -620,7 +649,7 @@ const EVENTS = [
     { chance: 60, boosted: 20, text: "It cracks the hull and reaches inside.", damage: ["collision"], grab: true },
   ] },
 
-  { name: "Tangled Rigging", tag: "Tangled ropes", symbol: 14, areas: [2], threat: true, text: "The ropes have knotted themselves in the night. Someone will have to climb up.", outcomes: [
+  { name: "Tangled Rigging", tag: "Ropes", symbol: 14, areas: [2], threat: true, text: "The ropes have knotted themselves in the night. Someone will have to climb up.", outcomes: [
     { chance: 100, text: "The knots come loose, all at once.", tires: true },
   ] },
   { name: "Cold Fog", tag: "Cold fog", symbol: 15, areas: [2], threat: true, text: "A fog that gets into your boots, and then into your thoughts.", outcomes: [
@@ -633,7 +662,7 @@ const EVENTS = [
   // ----- The mist and the deep mist -----
   { name: "Nameless Temple", kind: "temple", tag: "Temple", symbol: 17, areas: [2, 3, 4, 5], rarity: { 4: 0.5, 5: 0.5 }, called: "{name}", text: "Black steps, worn by something that wasn't feet, climb to an altar older than the sea. The stones are warm.",
     names: ["Yhl-Gothar", "The Listening Stones", "The Place Beneath", "Where It Dreams", "The Wrong Angle"],
-    island: { risk: 3, rocks: 0.2, sometimes: { Lockpick: 40, Water: 20, "Wicker Basket": 50 }, washedUp: [1, 2], altar: true, fields: 2, chests: ["Food crate", "Crate", "Chest"] } },
+    island: { risk: 3, rocks: 0.2, campfire: 20, sometimes: { Lockpick: 40, Water: 20, "Wicker Basket": 50 }, washedUp: [1, 2], altar: true, fields: 2, chests: ["Food crate", "Crate", "Chest"] } },
 
   // ----- The deep mist -----
   { name: "The Other Ship", tag: "Your ship?", symbol: 18, areas: [3, 5], threat: true, text: "She is exactly like yours, down to the scratches. Your own crew are waving from her rail.", outcomes: [
@@ -644,7 +673,7 @@ const EVENTS = [
   ] },
   { name: "Shifting Island", kind: "island", tag: "Moving island", symbol: 20, areas: [3, 4], rarity: { 4: 0.15 }, called: "{name}", text: "An island half hidden in fog, that won't hold still. The rocks move whenever you do.",
     names: ["The Unfinished Isle", "Yesterday", "The Island That Blinked", "Elsewhere", "Not Here"],
-    island: { risk: 4, rocks: 0.25, sometimes: { Lockpick: 40, Water: 20, "Wicker Basket": 50 }, washedUp: [1, 2], fields: 2, shifts: true, fog: true, ravine: true, chests: ["Food crate", "Crate", "Chest", "Chest"] } },
+    island: { risk: 4, rocks: 0.25, campfire: 20, sometimes: { Lockpick: 40, Water: 20, "Wicker Basket": 50 }, washedUp: [1, 2], fields: 2, shifts: true, fog: true, ravine: true, chests: ["Food crate", "Crate", "Chest", "Chest"] } },
   { name: "Ghost Ship", kind: "trader", tag: "Ghost trader", symbol: 21, areas: [3, 5], rarity: { 5: 0.4 }, called: "The ghost of the {ship}", text: "She {fate}. Her crew would still like to trade.",
     trade: { oneOf: ["Chest", "Hook"], always: ["Food", "Water", "Planks", "Cask", "Weapon", "Storage box"], curse: ["hurt", "hole"] } },
   { name: "Sirens", tag: "Sirens", symbol: 22, areas: [3, 5], called: "{name}", text: "Singing, from the rocks. Only a happy crew can be trusted not to listen.", lure: true,

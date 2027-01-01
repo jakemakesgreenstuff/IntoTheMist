@@ -81,7 +81,7 @@ let gain = null;                       // the points that have just been won, an
 let hintsGiven = [];                   // the hints they have already given on this voyage
 let nextSpeech = 0;                    // when the next speech bubble is due, by the clock of performance.now()
 let cheerNews = [];                    // what has changed that since the last stop, as [why, amount] pairs
-let lessThirsty = false;               // true if they have drunk Grog since the last stop, so the next one needs less Water
+let lessThirsty = 0;                   // how much less Water the next stop needs, if they have drunk Grog since the last one
 let relicsFound = [];                  // the names of every Relic that has turned up on this voyage
 let powers = [];                       // the names of the Relics left on an altar, whose powers now last
 let hold = HOLD;                       // the shape of the hold now
@@ -113,7 +113,7 @@ function reset() {
   relicsFound = [];
   powers = [];
   hold = HOLD;
-  lessThirsty = false;
+  lessThirsty = 0;
   cheer = CHEER.start;
   atSea = 0;
   hintsGiven = [];
@@ -185,7 +185,7 @@ function foundName(name) {
 function looksOf({ item, quality, cooked, brewing, unlocked }) {
   if (unlocked) return { name: item.name, color: item.color, picture: SEA_CHEST.open, crate: true, at: OPEN_CHEST_AT, text: "Unlocked. Click it to look inside, and drag out what you want. The rest is left behind when you sail on." };
   if (item.counts === "Relic") return { ...RELIC_LOOK, picture: item.picture, at: item.at };
-  if (brewing) return { name: "Brewing Hops", color: item.color, picture: item.picture, at: item.at, text: "Bubbling away. This will be Grog by the next stop, or once you have rested at anchor." };
+  if (brewing) return { name: `Brewing ${item.name}`, color: item.color, picture: item.picture, at: item.at, text: `Bubbling away. This will turn into ${BREWS.find(brew => brew.from === item.name).makes === "Grog" ? "Grog" : "a Half Pint"} by the next stop, or once you have rested at anchor.` };
   if (cooked) return { name: item.cooked, color: "#b5673a", picture: item.cookedPicture, at: item.cookedAt, text: `Hot from the Stove. Each square feeds the crew like ${COOKED_WORTH}, and eating it lifts everyone's mood until the next stop.` };
   const version = item.qualities ? item.qualities[quality] : item;
   return { name: version.name, color: version.color, picture: version.picture, at: version.at, wide: version.wide, crate: version.crate, text: version === item ? item.text : `${item.text} ${version.text}`.trim() };
@@ -540,8 +540,12 @@ function hungerAt(stop) {
 
 // How many squares of one supply the crew need at a stop, which is the next one unless you say.
 function neededOf(name, stop = stops + 1) {
-  const saving = name === "Water" && lessThirsty ? GROG_SAVING : 0;
-  return Math.max(0, hungerAt(stop) - saving);
+  const saving = name === "Water" ? lessThirsty : 0;
+  return Math.max(0, hungerAt(stop) - saving) + (name === "Food" ? PARROT_EATS * parrotsAboard() : 0);
+}
+
+function parrotsAboard() {
+  return pieces.filter(p => p.item.name === "Parrot" && inHold(p) && !p.trader).length;
 }
 
 // The chance, as a percentage, that a cook makes this stop's meal without using up any Food.
@@ -566,7 +570,7 @@ function feedCrew(resting = false) {
   });
   // A smaller meal at anchor doesn't make up for the stops without enough.
   SUPPLIES.forEach(name => { missed[name] = missing.includes(name) ? missed[name] + 1 : resting ? missed[name] : 0; });
-  if (!resting) lessThirsty = false;
+  if (!resting) lessThirsty = 0;
   const wellFed = eaten.some(piece => piece.cooked), queasy = eaten.some(piece => piece.item.raw && !piece.cooked);
   missing.forEach(name => cheerUp(`Not enough ${name}`, CHEER.short));
   if (wellFed) cheerUp("A cooked meal", CHEER.cooked);
@@ -576,13 +580,13 @@ function feedCrew(resting = false) {
   const ready = pieces.filter(p => p.item.raw && !p.cooked && !p.trader && besideStove(p));
   ready.forEach(p => { p.cooked = true; });
   const brewed = pieces.filter(p => p.brewing && p.col !== null);
-  brewed.forEach(p => { p.item = ITEMS.find(item => item.name === "Grog"); p.brewing = false; });
+  brewed.forEach(p => { p.item = ITEMS.find(item => item.name === BREWS.find(brew => brew.from === p.item.name).makes); p.brewing = false; });
   return (cook ? `${cook.name} makes a meal from scraps, so no Food is used. ` : "") +
     (missing.length ? `The crew went short of ${missing.join(" and ")}. ` : "") +
     (wellFed ? "A cooked meal cheers everyone up. " : "") +
     (queasy ? "Nobody enjoys eating raw food. " : "") +
     (ready.length ? `The Stove has made ${names(ready)}. ` : "") +
-    (brewed.length ? "The Grog is ready. " : "");
+    (brewed.length ? `The ${names(brewed)} is ready. ` : "");
 }
 
 // Chests can be opened, and things thrown overboard, between stops and while stowing.
@@ -615,10 +619,9 @@ function lockTarget() {
 function chestFinds() {
   const needed = (AREAS[area + 1]?.needs || []).filter(name => !aboard(name)), { relics } = crewLevel(), [fewest, most] = CHEST_ITEMS;
   const found = needed.length && Math.random() * 100 < GEAR_HELP ? [pickRandom(needed)] : [];
+  if (relicsLeft().length && Math.random() * 100 < RELIC_IN_CHEST * (1 + (relics > 0 ? 3 : 1) * relics)) found.push("Relic");
   for (let left = fewest + Math.floor(Math.random() * (most - fewest + 1)) - found.length; left > 0; left--) {
-    const rest = CHEST_LOOT.filter(({ name }) => !found.includes(name)).map(({ name, chance }) =>
-      ({ name, chance: name !== "Relic" ? chance : !relicsLeft().length ? 0 : chance * (1 + (relics > 0 ? 3 : 1) * relics) }));
-    if (rest.length) found.push(pickByChance(rest).name);
+    found.push(pickByChance(CHEST_LOOT.filter(({ name }) => !found.includes(name))).name);
   }
   return [...found, ...strayCoin(COIN_IN_CHEST)];
 }
@@ -664,40 +667,43 @@ function throwOver(piece) {
   if (openBox === piece) openBox = null;
   points.sold += worth || 0;
   document.getElementById("choices").shown = null;     // the cards may depend on what is aboard
-  say(worth ? `Sold the ${piece.item.name}. +${worth} points.` : `Thrown overboard: ${looksOf(piece).name}${inside ? ", and everything in it" : ""}.`);
+  say(piece.item.name === "Parrot" ? "The Parrot says something very rude, and flies off." : worth ? `Sold the ${piece.item.name}. +${worth} points.` : `Thrown overboard: ${looksOf(piece).name}${inside ? ", and everything in it" : ""}.`);
 }
 
-function hopsToBrew() {
-  return pieces.find(p => p.item.name === "Hops" && p.col !== null && !p.trader && !p.brewing);
+function hopsToBrew(name) {
+  return pieces.find(p => p.item.name === name && inHold(p) && !p.trader && !p.brewing);
 }
 
+// What the Cask can make right now, from BREWS in data.js: Grog if possible, or else a Half Pint.
 function canBrew() {
-  return ["choose", "stow"].includes(phase) && aboard("Cask") && hopsToBrew() && supply("Water") >= BREW_WATER;
+  return ["choose", "stow"].includes(phase) && aboard("Cask") && BREWS.find(brew => hopsToBrew(brew.from) && supply("Water") >= brew.water);
 }
 
-// Turn some Hops into Grog, right where they are in the hold.
+// Turn some Hops into a drink, right where they are in the hold or in a box.
 function brewGrog() {
-  if (!canBrew()) return;
-  for (let i = 0; i < BREW_WATER; i++) consume("Water");
-  hopsToBrew().brewing = true;
+  const brew = canBrew();
+  if (!brew) return;
+  for (let i = 0; i < brew.water; i++) consume("Water");
+  hopsToBrew(brew.from).brewing = true;
   document.getElementById("choices").shown = null;     // there is less Water now
-  say(`The Hops go into the Cask with ${BREW_WATER} squares of Water. The Grog will be ready by the next stop, or once you have rested.`);
+  say(`The ${brew.from === "Hops" ? "Hops go" : `${brew.from} goes`} into the Cask with ${brew.water} ${brew.water === 1 ? "square" : "squares"} of Water. The ${brew.makes} will be ready by the next stop, or once you have rested.`);
   draw();
 }
 
 // One lot at a time: there is no point drinking more before the next stop.
 function canDrink() {
-  return ["choose", "stow"].includes(phase) && aboard("Grog") && !lessThirsty;
+  return ["choose", "stow"].includes(phase) && !lessThirsty && BREWS.find(brew => aboard(brew.makes));
 }
 
 function drinkGrog() {
-  if (!canDrink()) return;
-  useUp("Grog");
-  cheerUp("Grog", CHEER.grog);
-  lessThirsty = true;
+  const drink = canDrink();
+  if (!drink) return;
+  useUp(drink.makes);
+  cheerUp(drink.makes, drink.cheer);
+  lessThirsty = drink.saves;
   atSea = 0;
   document.getElementById("choices").shown = null;     // happier crew can change what the choices say
-  say(`Everyone shares the Grog. It settles their stomachs, and the singing goes on all night. The next stop needs ${GROG_SAVING} less Water.`);
+  say(`${drink.makes === "Grog" ? "Everyone shares the Grog. It settles their stomachs, and the singing goes on all night." : "The Half Pint goes round, one sip each. It settles their stomachs, and somebody hums."} The next stop needs ${drink.saves} less Water.`);
   draw();
 }
 
@@ -720,6 +726,7 @@ function passTime() {
   if (laps) cheerUp("Worn to the bone", laps * LAP.cheer);
   if (AREAS[area].cheer) cheerUp(AREAS[area].name, AREAS[area].cheer);
   if (pleased) cheerUp("Favourite items", CHEER.liked * pleased);
+  if (parrotsAboard()) cheerUp("The Parrot", CHEER.parrot * parrotsAboard());
   if (sore) cheerUp("Injuries", CHEER.hurt * sore);
   if (!isSeasick()) return "";
   cheerUp("Seasickness", CHEER.seasick);
@@ -843,14 +850,14 @@ function setSail() {
 
 // Whether a box takes this kind of item at all. Nothing can go in or out of a box until the trader has been paid.
 function takes(box, piece) {
-  if (box.unlocked) return piece.box === box;     // things only come out of a Chest, though they can be moved about in there
+  if (box.unlocked || piece.box === box) return piece.box === box;     // things only come out of a Chest, though they can be moved about in there
   return Boolean(box.item.holds) && !box.trader && !piece.trader &&
     box.item.holds.some(name => name === "Anything" ? !piece.item.grid && piece.item.name !== "Hammock" : countsAs(piece, name));
 }
 
 // What a box takes, in words.
 function holdsWhat(box) {
-  const words = { Weapon: "weapons", Spyglass: "Spyglasses", Lamp: "Lamps", Anything: "anything except Hammocks and other boxes" }, list = box.item.holds.map(name => words[name] || name);
+  const words = { Weapon: "weapons", Spyglass: "Spyglasses", Lamp: "Lamps", Anything: "anything except Hammocks and other boxes", "Single Hop": "Single Hops" }, list = box.item.holds.map(name => words[name] || name);
   return list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}` : list[0];
 }
 
@@ -981,7 +988,7 @@ function makeRavine() {
 
 // Make a random island: a rough oval of land with rocks on it, and chests that can all be reached.
 // If there is a ravine, the last chest is beyond it and needs a bridge.
-function makeIsland({ rocks, chests, ravine, hidden, cache, pickups = [], washedUp = [0, 0], fields = 0, altar }) {
+function makeIsland({ rocks, chests, ravine, hidden, cache, pickups = [], washedUp = [0, 0], fields = 0, altar, campfire = 0, parrot = false }) {
   const start = [0, (HEX_ROWS - 1) / 2];
   while (true) {
     const land = new Map();
@@ -1019,7 +1026,10 @@ function makeIsland({ rocks, chests, ravine, hidden, cache, pickups = [], washed
       placed.push({ hex: spot.hex, items: ["Loose Planks"], open: false, pickup: "Loose Planks" });
     }
     if (washedUp[0] && !placed.some(chest => chest.pickup === "Loose Planks")) continue;     // no beach within reach, so try again
-    return { land, start, altar: shrine, chests: placed, fields: makeFields(fields, near.map(s => s.hex).filter(hex => !placed.some(chest => chest.hex === hex))) };
+    const fire = Math.random() * 100 < campfire ? emptySpot() : null;
+    let perch = null;     // where the parrot is
+    while (parrot && (!perch || perch === fire)) perch = emptySpot();
+    return { land, start, altar: shrine, chests: placed, fire, perch, fields: makeFields(fields, near.map(s => s.hex).filter(hex => hex !== fire && hex !== perch && !placed.some(chest => chest.hex === hex))) };
   }
 }
 
@@ -1031,6 +1041,24 @@ function makeAltar(land, start) {
   const altar = pickRandom(spots);
   [altar, ...neighbours(altar)].forEach(hex => Object.assign(land.get(hexKey(hex)), { paved: true, rock: false }));
   return altar;
+}
+
+function isFire(hex) {
+  return Boolean(island.fire) && hexKey(island.fire) === hexKey(hex);
+}
+
+// Is there a campfire along this route that can be seen and is still burning?
+function fireOn(route) {
+  return !island.fireOut && route.some(hex => isFire(hex) && !island.land.get(hexKey(hex)).unseen);
+}
+
+// Everyone comes ashore to sit by the fire. It does the same good as a rest at anchor, but costs nothing. Returns what to tell the player.
+function sitByFire() {
+  const sore = crew.filter(person => person.hurt);
+  sore.forEach(person => { person.hurt = 0; });
+  island.fireOut = true;
+  cheerUp("The campfire", CHEER.campfire);
+  return ` Everyone sits round the campfire until it burns out. ${sore.length ? `${sore.map(person => person.name).join(" and ")} ${sore.length === 1 ? "is" : "are"} back on their feet.` : "It does them all good."}`;
 }
 
 function isAltar(hex) {
@@ -1125,7 +1153,7 @@ function walk(route) {
 // cut off, and nothing needs another bridge.
 function shiftRocks() {
   const { land, start, chests, places, event, fields } = island;
-  const important = [...places.values(), ...chests.map(chest => chest.hex), ...fields.map(field => field.hexes[0])];
+  const important = [...[island.fire, island.perch].filter(Boolean), ...places.values(), ...chests.map(chest => chest.hex), ...fields.map(field => field.hexes[0])];
   const keep = new Set([start, [1, start[1]], ...important, ...fields.flatMap(field => field.hexes)].map(hexKey));
   const spots = [...land.values()].filter(spot => !spot.ravine && !keep.has(hexKey(spot.hex)));
   const before = spots.map(spot => spot.rock);
@@ -1187,7 +1215,7 @@ function openIsland(event, news) {
   if (spotter) news += `${spotter.name} spots a cache of supplies! `;
   const { sometimes = {} } = event.island, lucky = Object.keys(sometimes).filter(name => canTurnUp(name) && Math.random() * 100 < sometimes[name]);
   const pickups = [...(event.island.pickups || []).filter(name => !pickedUp.includes(name)), ...lucky];
-  island = { ...makeIsland({ ...event.island, pickups, cache: spotter && CACHE }), event, risk: islandRisk(event), route: null, loot: [],
+  island = { ...makeIsland({ ...event.island, pickups, cache: spotter && CACHE, parrot: !parrotsAboard() }), event, risk: islandRisk(event), route: null, loot: [], flown: false, fireOut: false,
     places: new Map(), selected: crew.find(person => !person.hurt) || null };
   island.chests.forEach(fillSpot);
   // Deeper in, the furthest crate this side of a ravine has more in it.
@@ -1310,14 +1338,26 @@ function sendCrew() {
     const items = opened.flatMap(chest => chest.items);
     const crossed = island.fields.filter(field => !field.crossed && route.some(hex => fieldAt(hex) === field));
     crossed.forEach(field => { field.crossed = true; field.found = fieldFinds(field.kind); loot.push(...field.found); });
+    const tamed = meetParrots(route);
     say((route.length < planned ? `${person.name} finds the way blocked in the ${AREAS[area].night ? "dark" : "fog"}, and stops there.` : `${person.name} makes it safely.`) + (items.length ? ` Found: ${items.map(foundName).join(", ")}. +${earned} points.` : "") +
       crossed.map(({ kind, found }) => ` Crossed the ${kind.name}: ${found[0]}${found.length > 1 ? ` x${found.length}` : ""}.`).join("") +
+      tamed + (fireOn(route) ? sitByFire() : "") +
       (route.length && isAltar(end) ? useAltar(person) : ""));
   }
   island.route = null;
   if (island.event.island.shifts) { shiftRocks(); if (island.event.island.fog) lightFog(); }
   lookAround();
   draw();
+}
+
+// Someone walks up to the parrot along a route. It either comes along or flies away. Returns what to tell the player.
+function meetParrots(route) {
+  return parrotsOn(route).map(() => {
+    island.flown = true;
+    if (Math.random() * 100 >= TAME_CHANCE) return " The parrot looks them up and down, and flies away.";
+    island.loot.push("Parrot");
+    return " The parrot hops onto their shoulder, and won't get off. You have tamed a Parrot!";
+  }).join("");
 }
 
 // What crossing a field gives you this time.
@@ -2144,9 +2184,11 @@ function drawParty() {
   const party = document.getElementById("party");
   const send = document.getElementById("send");
   const brew = document.getElementById("brew");
-  brew.hidden = !canBrew();
-  brew.textContent = `Brew Grog (uses Hops and ${BREW_WATER} Water)`;
-  document.getElementById("drink").hidden = !canDrink();
+  const brewable = canBrew(), drink = document.getElementById("drink"), drinkable = canDrink();
+  brew.hidden = !brewable;
+  if (brewable) brew.textContent = `Brew ${brewable.makes === "Grog" ? "Grog" : `a ${brewable.makes}`} (uses ${brewable.from === "Hops" ? "Hops" : `a ${brewable.from}`} and ${brewable.water} Water)`;
+  drink.hidden = !drinkable;
+  if (drinkable) drink.textContent = `Share the ${drinkable.makes}`;
   party.hidden = phase === "crew" || !crew.length;
   send.hidden = !(island && island.route) && !(dive && dive.plan.length);
   if (party.shown !== crew) {
@@ -2173,7 +2215,7 @@ function drawParty() {
   if (dive && dive.plan.length) send.textContent = `Dive: ${Math.round(diveRisk())}% chance ${dive.selected.name} ${dive.selected.hurt ? "dies" : "gets hurt"}, +${divePoints(dive.plan, dive.selected)} points`;
   const reward = island && island.route ? chestsOn(island.route).reduce((sum, chest) => sum + chestPoints(chest, island.selected), 0) : 0;
   if (island && island.route) send.textContent = `Send ${island.selected.name}: ${Math.round(routeRisk())}% chance of ${island.selected.hurt ? "dying" : "getting hurt"}`
-    + (bridgesNeeded(island.route).length ? ", uses up Planks" : "") + (reward ? `, +${reward} points` : "")
+    + (bridgesNeeded(island.route).length ? ", uses up Planks" : "") + (parrotsOn(island.route).length ? ", might tame the parrot" : "") + (fireOn(island.route) ? ", rest by the campfire" : "") + (reward ? `, +${reward} points` : "")
     + (isAltar(island.route[island.route.length - 1]) && aboard("Relic") && !(AREAS[area].night && island.land.get(hexKey(island.altar)).unseen) ? ", leaves the Relic" : "");
   drawSpeech();
 }
@@ -2462,7 +2504,7 @@ function drawProp(number, x, y, scale = 1.5) {
 function mustShow() {
   const chests = new Set(chestsSeen().map(chest => hexKey(chest.hex))), crossing = new Set(island.fields.flatMap(field => field.hexes.map(hexKey)));
   return [...island.land].filter(([key, { rock, ravine, paved, unseen }]) =>
-    key === hexKey(island.start) || chests.has(key) || !unseen && (rock || ravine || paved || crossing.has(key))).map(([, { hex }]) => hexCentre(hex));
+    key === hexKey(island.start) || chests.has(key) || !unseen && (isFire(island.land.get(key).hex) || isPerch(island.land.get(key).hex) || rock || ravine || paved || crossing.has(key))).map(([, { hex }]) => hexCentre(hex));
 }
 
 // Whether a tree with its trunk at x, y would hide any of those points.
@@ -2476,11 +2518,39 @@ function animalSpot(field) {
   return pickAt(free.length ? free : field.hexes, field.hexes[0], 11);
 }
 
+function hasTree(hex, points) {
+  const lush = island.event.island.lush || 1, side = chanceAt(hex, 4) < 0.5 ? -1 : 1;
+  return hex[1] > 0 && chanceAt(hex, 1) < (isShore(hex) ? 0.1 : 0.13) * lush && !treeHides(hexCentre(hex)[0] + side * 8, hexCentre(hex)[1] + 22, points);
+}
+
+function isPerch(hex) {
+  return Boolean(island.perch) && hexKey(island.perch) === hexKey(hex);
+}
+
+// The hexes of a route where there is a parrot to be seen: one at most, and none once it has gone.
+function parrotsOn(route) {
+  return route.filter(hex => isPerch(hex) && !island.flown && !island.land.get(hexKey(hex)).unseen);
+}
+
 // What grows, lives or lies on a hex. Only rocks get boulders, so that anything else is clearly somewhere to walk.
 function drawScenery({ hex, rock, ravine, bridged, unseen, paved }, chests, points) {
-  const [x, y] = hexCentre(hex), key = hexKey(hex), roll = chanceAt(hex, 1);
+  const [x, y] = hexCentre(hex), key = hexKey(hex);
   if (unseen || ravine || bridged || paved || isAltar(hex)) return;
   if (rock) { drawProp(pickAt(SCENERY.rocks, hex, 2), x, y - 3); return; }
+  if (isFire(hex)) {
+    ctx.globalAlpha = island.fireOut ? 0.45 : 1;
+    drawProp(CAMPFIRE, x, y);
+    ctx.globalAlpha = 1;
+    return;
+  }
+  // The parrot stands on a red case, which stays behind when it has gone.
+  if (isPerch(hex)) {
+    ctx.globalAlpha = island.flown ? 0.45 : 1;
+    drawPicture(PARROT_CASE, x, y + 10, PICTURE);
+    ctx.globalAlpha = 1;
+    if (!island.flown) drawProp(PARROT, x, y - 13, 1.1);
+    return;
+  }
   if (key === hexKey(island.start) || chests.has(key)) return;
   const field = fieldAt(hex);
   if (field) {
@@ -2489,14 +2559,15 @@ function drawScenery({ hex, rock, ravine, bridged, unseen, paved }, chests, poin
     return;
   }
   const lush = island.event.island.lush || 1, sand = isShore(hex), side = chanceAt(hex, 4) < 0.5 ? -1 : 1;
-  if (hex[1] > 0 && roll < (sand ? 0.1 : 0.13) * lush && !treeHides(x + side * 8, y + 22, points)) {
+  if (hasTree(hex, points)) {
     drawTree(pickAt(sand ? SCENERY.palms : SCENERY.trees, hex, 5), x + side * 8, y + 22);
   } else if (sand) {
     if (chanceAt(hex, 6) < 0.15) drawProp(pickAt(SCENERY.beach, hex, 7), x + side * 9, y + 14 * (chanceAt(hex, 8) - 0.5), 1);
   } else if (chanceAt(hex, 6) < 0.25 * lush) {
     drawProp(pickAt(SCENERY.shrubs, hex, 7), x - side * 13, y - 8, 1);
     const second = chanceAt(hex, 9);
-    if (second < 0.3) drawProp(pickAt(second < 0.05 ? SCENERY.animals : second < 0.13 ? SCENERY.logs : SCENERY.shrubs, hex, 10), x + side * 13, y + 9, 1);
+    const extra = second < 0.3 && pickAt(second < 0.025 ? SCENERY.animals : second < 0.13 ? SCENERY.logs : SCENERY.shrubs, hex, 10);
+    if (extra) drawProp(extra, x + side * 13, y + 9, 1);
   }
 }
 
@@ -2627,7 +2698,7 @@ function card(heading, text, extra, onClick) {
 
 // What a crew member can do, in a few words. Empty if they have no ability.
 function abilityOf(person) {
-  if (person.savesFood) return `Cook: ${foodSaving(person)}% chance to use no Food at a stop`;
+  if (person.savesFood) return `Cook: ${foodSaving(person)}% of stops use no Food`;
   if (person.picksLocks) return person.hurt ? "Can't pick locks while hurt" : "Picks locks";
   if (person.noHammock) return "Doesn't need a Hammock";
   if (person.savesPlanks) return person.hurt ? "Can't save Planks while hurt" : `${person.savesPlanks}% chance a repair uses no Planks`;
@@ -2651,7 +2722,7 @@ function symbolOf(number, tag) {
 }
 
 function restCard() {
-  const button = card("Drop anchor and rest", `Uses ${restNeeds()} Food and ${restNeeds()} Water. Heals, cheers up, cooks and brews.` + (broken.length ? " Leaks get worse." : ""), "", rest);
+  const button = card("Drop anchor and rest", `Uses ${restNeeds()} Food and ${restNeeds()} Water. Heals, cheers, cooks and brews.` + (broken.length ? " Leaks get worse." : ""), "", rest);
   button.className = "rest";
   button.append(symbolOf(REST_SYMBOL, ""));
   return button;
@@ -2693,7 +2764,7 @@ function eventCard(event) {
     : !exact ? `Danger: ${dangerWord(event)}`
     : event.island ? `Risk ashore: ${shownRisk(event)}% for each hex walked` : event.dive ? `Risk below: ${shownRisk(event)}% for each hex, and worse with depth` : `Chance of damage: ${risk(event)}%`;
   const trouble = levelOf("Lamp") >= 3 && event.outcomes && event.roll !== undefined && pickOutcome(event).damage;
-  const button = card(titleOf(event), event.text, [event.threat ? `It will wait until you face it. ${THREAT_HURTS}% chance for each of the crew to get hurt${crew.some(person => person.hurt) ? ", or die if they already are" : ""}` : "", event.island && AREAS[area].night && !aboard("Lamp") ? "Pitch dark without a Lamp" : "", trouble ? "The Beacon Lamp dims. Trouble waits here" : "", danger, spyglass >= 2 ? mightHold(event) : ""]
+  const button = card(titleOf(event), event.text, [event.threat ? `Waits until you face it. ${THREAT_HURTS}% chance to hurt each of the crew${crew.some(person => person.hurt) ? ", or kill anyone already hurt" : ""}` : "", event.island && AREAS[area].night && !aboard("Lamp") ? "Pitch dark without a Lamp" : "", trouble ? "The Beacon Lamp dims. Trouble waits here" : "", danger, spyglass >= 2 ? mightHold(event) : ""]
     .filter(Boolean).join(". "), () => visit(event));
   if (event.tag) button.append(symbolOf(event.symbol, event.tag));
   button.classList.toggle("threat", Boolean(event.threat));

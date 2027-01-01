@@ -64,46 +64,50 @@ details p { white-space: normal; margin: calc(10 * var(--u)) 0; }
 #game { width: 100%; touch-action: none; cursor: grab; }
 
 /* The two destinations sit over the right side of the board, one above the other. */
-#choices { position: absolute; left: 53%; right: 0; top: 8%; bottom: 1.5%; display: grid; grid-template-rows: 1fr 1fr auto; gap: calc(14 * var(--u)); }
+#choices { position: absolute; left: 53%; right: 0; top: 8%; bottom: 1.5%; display: grid; grid-template-rows: 1fr 1fr auto; gap: calc(10 * var(--u)); }
 #choices.three { grid-template-rows: 1fr 1fr auto auto; gap: calc(9 * var(--u)); }
-#choices button { padding: calc(8 * var(--u)) calc(24 * var(--u)); text-align: left; font: calc(22 * var(--u)) / 1.1 var(--small); background: var(--paper); box-shadow: inset 0 calc(-8 * var(--u)) var(--shade), inset 0 calc(4 * var(--u)) #fff3d2; }
+#choices button { padding: calc(12 * var(--u)) calc(32 * var(--u)) calc(14 * var(--u)) calc(44 * var(--u)); text-align: left; font: calc(22 * var(--u)) / 1.1 var(--small); background: none; border: 0; box-shadow: none; isolation: isolate; }
+/* cards.js draws the paper and the frame of each card on this, behind the words. */
+#choices canvas { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
 #choices strong { display: block; margin-bottom: calc(4 * var(--u)); font-size: calc(35 * var(--u)); line-height: 1.05; }
 #choices em { display: block; margin-top: calc(7 * var(--u)); font-style: normal; color: var(--brown); }
 #choices button { position: relative; }
-#choices:not(.crew) strong, #choices:not(.crew) button > span:not(.symbol) { padding-right: calc(108 * var(--u)); }
+/* An empty space the size of the symbol, so that the words go round it. */
+#choices:not(.crew) button:not(.rest)::before { content: ""; float: right; width: calc(100 * var(--u)); height: calc(102 * var(--u)); }
+#choices.three button:not(.rest)::before { height: calc(76 * var(--u)); }
 #choices button > span { display: block; }
-#choices .symbol { position: absolute; top: calc(12 * var(--u)); right: calc(12 * var(--u)); width: calc(108 * var(--u)); font-size: calc(19 * var(--u)); line-height: 1; text-align: center; }
-#choices .symbol i { display: block; width: calc(64 * var(--u)); height: calc(64 * var(--u)); margin: 0 auto calc(2 * var(--u)); image-rendering: pixelated;
+#choices .symbol { position: absolute; top: calc(24 * var(--u)); right: calc(22 * var(--u)); width: calc(108 * var(--u)); font-size: calc(19 * var(--u)); line-height: 1; text-align: center; }
+#choices .symbol i { display: block; width: calc(64 * var(--u)); height: calc(64 * var(--u)); margin: 0 auto calc(11 * var(--u)); image-rendering: pixelated;
   background: url("art/stops.png") calc(var(--across) * 100% / 7) calc(var(--down) * 100% / 3) / 800% 400%; }
-#choices button.rest { padding: calc(6 * var(--u)) calc(24 * var(--u)) calc(12 * var(--u)); font-size: calc(18 * var(--u)); line-height: 1; color: var(--cream); background: #2d5f73; box-shadow: inset 0 calc(-6 * var(--u)) #1c4152, inset 0 calc(3 * var(--u)) #4f8799; }
+#choices button.rest, #choices.three button.rest { padding: calc(11 * var(--u)) calc(20 * var(--u)) calc(13 * var(--u)) calc(26 * var(--u)); font-size: calc(18 * var(--u)); line-height: 1; color: var(--cream); }
 #choices button.rest strong { margin-bottom: calc(2 * var(--u)); font-size: calc(24 * var(--u)); }
-#choices button.rest .symbol { top: calc(7 * var(--u)); right: calc(12 * var(--u)); }
+#choices button.rest .symbol { top: calc(11 * var(--u)); right: calc(4 * var(--u)); }
 #choices button.rest .symbol i { width: calc(40 * var(--u)); height: calc(40 * var(--u)); }
-#choices button:hover:enabled, #choices button:focus-visible { background: #fbeac2; transform: translateY(calc(-3 * var(--u))); outline: calc(3 * var(--u)) solid var(--cream); }
+#choices button:hover:enabled, #choices button:focus-visible { transform: translateY(calc(-3 * var(--u))); outline: none; }
+#choices button:hover:enabled canvas { filter: brightness(1.1); }
+#choices button:focus-visible canvas { filter: drop-shadow(0 0 calc(4 * var(--u)) var(--cream)); }
 /* The way to the next area. */
-#choices button.area { color: var(--cream); background: #2d5f73; box-shadow: inset 0 calc(-8 * var(--u)) #1c4152, inset 0 calc(4 * var(--u)) #4f8799; }
+#choices button.area { color: var(--cream); }
 #choices button.area em { color: var(--gold); }
 /* With four cards there is less room for each. */
-#choices.three button { padding: calc(6 * var(--u)) calc(20 * var(--u)) calc(11 * var(--u)); font-size: calc(19 * var(--u)); line-height: 1; }
+#choices.three button { padding: calc(10 * var(--u)) calc(28 * var(--u)) calc(12 * var(--u)) calc(44 * var(--u)); font-size: calc(19 * var(--u)); line-height: 1; }
 #choices.three strong { margin-bottom: calc(2 * var(--u)); font-size: calc(28 * var(--u)); line-height: 1; }
 #choices.three em { margin-top: calc(4 * var(--u)); }
-#choices button.area em { padding-right: calc(108 * var(--u)); }
-#choices.three .symbol { top: calc(8 * var(--u)); font-size: calc(17 * var(--u)); }
+#choices.three .symbol { top: calc(15 * var(--u)); font-size: calc(17 * var(--u)); }
+#choices.three .symbol i { margin-bottom: calc(8 * var(--u)); }
 #choices.three button:not(.rest) .symbol i { width: calc(48 * var(--u)); height: calc(48 * var(--u)); }
 #choices.three button.rest { font-size: calc(18 * var(--u)); }
 #choices.three button.rest strong { font-size: calc(24 * var(--u)); }
-#choices button.rest strong, #choices button.rest > span:not(.symbol) { padding-right: calc(76 * var(--u)); }
-#choices button.area:hover:enabled, #choices button.rest:hover:enabled { background: #397690; }
+#choices button.rest strong, #choices button.rest > span:not(.symbol) { padding-right: calc(72 * var(--u)); }
 #choices button:disabled { opacity: 0.75; cursor: default; }
 /* A stop that waits until you face it. */
-#choices button.threat { color: #fff1dc; background: var(--red); box-shadow: inset 0 calc(-8 * var(--u)) #6e1f1d, inset 0 calc(4 * var(--u)) #d1685a; }
-#choices button.threat:hover { background: #b9463a; }
+#choices button.threat { color: #fff1dc; }
 #choices button.threat em { color: #ffd98e; }
 #choices.crew { grid-template: 1fr 1fr 1fr / 1fr 1fr; gap: calc(10 * var(--u)); }
-#choices.crew button { padding: calc(4 * var(--u)) calc(14 * var(--u)) calc(10 * var(--u)); font-size: calc(19 * var(--u)); line-height: 1; }
+#choices.crew button { padding: calc(20 * var(--u)) calc(25 * var(--u)) calc(22 * var(--u)) calc(28 * var(--u)); font-size: calc(19 * var(--u)); line-height: 1; }
 #choices.crew strong { font-size: calc(30 * var(--u)); }
 #choices.crew em { margin-top: calc(4 * var(--u)); }
-#choices button[aria-pressed="true"], #party button[aria-pressed="true"] { background: var(--gold); box-shadow: inset 0 calc(-8 * var(--u)) #c48a2b, inset 0 calc(4 * var(--u)) #ffe6a0; outline: calc(3 * var(--u)) solid var(--cream); }
+#party button[aria-pressed="true"] { background: var(--gold); box-shadow: inset 0 calc(-8 * var(--u)) #c48a2b, inset 0 calc(4 * var(--u)) #ffe6a0; outline: calc(3 * var(--u)) solid var(--cream); }
 
 /* Crates and barrels floating in the water. Each button is a window with the waterline along its bottom
    edge, and the picture bobs up and down inside it. */
@@ -255,13 +259,18 @@ details p { white-space: normal; margin: calc(10 * var(--u)) 0; }
   header button, summary { padding: calc(7 * var(--u)) calc(8 * var(--u)); font-size: calc(22 * var(--u)); }
   details[open] div { width: calc(760 * var(--u)); max-height: calc(560 * var(--u)); box-sizing: border-box; overflow-y: auto; font-size: calc(26 * var(--u)); }
   .game:not([data-phase="crew"]) header h1 { display: none; }
-  #choices button { padding: calc(6 * var(--u)) calc(20 * var(--u)) calc(10 * var(--u)); font-size: calc(25 * var(--u)); line-height: 0.95; }
+  #choices button { padding: calc(12 * var(--u)) calc(28 * var(--u)) calc(14 * var(--u)) calc(40 * var(--u)); font-size: calc(24 * var(--u)); line-height: 0.95; }
   #choices strong { font-size: calc(35 * var(--u)); line-height: 0.95; }
-  #choices button.rest, #choices.three button.rest { font-size: calc(21 * var(--u)); }
+  #choices button.rest, #choices.three button.rest { font-size: calc(20 * var(--u)); }
   #choices.three { gap: calc(7 * var(--u)); }
-  #choices.three button { padding: calc(4 * var(--u)) calc(18 * var(--u)) calc(9 * var(--u)); font-size: calc(19.5 * var(--u)); }
-  #choices.crew button { font-size: calc(22 * var(--u)); }
+  #choices.three button { padding: calc(8 * var(--u)) calc(24 * var(--u)) calc(9 * var(--u)) calc(36 * var(--u)); font-size: calc(19.5 * var(--u)); }
+  #choices.crew { gap: calc(6 * var(--u)) calc(8 * var(--u)); }
+  #choices.crew button { padding: calc(19 * var(--u)) calc(20 * var(--u)) calc(19 * var(--u)) calc(24 * var(--u)); font-size: calc(20.5 * var(--u)); line-height: 0.9; }
+  #choices.crew strong { margin-bottom: 0; font-size: calc(29 * var(--u)); }
+  #choices.crew em { margin-top: calc(2 * var(--u)); }
   #choices .symbol, #choices.three .symbol { font-size: calc(21 * var(--u)); }
+  #choices.three .symbol { top: calc(13 * var(--u)); }
+  #choices.three button:not(.rest)::before { height: calc(80 * var(--u)); }
   #tip { width: 46%; font-size: calc(27 * var(--u)); }
   #tip strong { font-size: calc(33 * var(--u)); }
   #cheer p { font-size: calc(22 * var(--u)); }
