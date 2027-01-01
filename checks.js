@@ -1527,6 +1527,15 @@ function checkStrangeThings() {
     }
     return true;
   });
+  check("Extra finds on islands are never Planks, and every island sometimes has Water lying about", () => {
+    for (let i = 0; i < 60; i++) {
+      sailWith();
+      area = 2;
+      visit({ name: "Test island", text: "", island: { risk: 2, rocks: 0, chests: [["Rope"], ["Rope"]] } });
+      if (island.chests.some(chest => chest.items.includes("Planks"))) return "there were Planks";
+    }
+    return noneOf(EVENTS.filter(event => event.island && !(event.island.sometimes && event.island.sometimes.Water > 0 && event.island.sometimes.Water < 50)).map(event => event.name));
+  });
   check("Shifting islands move, but never trap the crew or cut off a chest", () => {
     let moved = 0;
     for (let i = 0; i < 40; i++) {
