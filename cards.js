@@ -13,6 +13,8 @@ const CARD_LOOKS = {
 const CARD_SWIRL = ["..##########.....", ".#..........##...", "#...#####.....#..", "#..#.....#.....#.", "#.#..###..#......", "#.#.#...#.#......", "#.#.#.#.#.#......", "#.#.#..##.#......", "#.#..#....#......",
   "#..#..####.......", "#...#............", "#....#...........", ".#...............", ".#...............", "..#..............", "...#............."];
 const CARD_STAR = ["......o......", "......o......", ".....#o......", "..o..#o...o..", "...o.#o..o...", "....##oo.....", "######ooooooo", "ooooooo######", ".....oo##....", "...o..o#.o...", "..o...o#..o..", "......o#.....", "......o......"];
+const CARD_CURL = ["..####..", ".#....#.", "#..##..#", "#.#..#.#", "#.#.##.#", "#..#..#.", ".#......", "..#....."];
+const CARD_TIP = [".#.", "#o#", ".#."];
 const CARD_SPARK = ["..o..", "..o..", "oo#oo", "..o..", "..o.."];
 const CARD_ANCHOR = ["...###...", "...#.#...", "...###...", ".#######.", "....#....", "#...#...#", "##..#..##", ".#######.", "...###..."];
 
@@ -75,9 +77,11 @@ function drawCard(w, h, look, words, ring) {
   const corners = (rows, inset) => [0, 1].forEach(flipX => [0, 1].forEach(flipY =>
     art(rows, flipX ? w - inset - rows[0].length : inset, flipY ? h - inset - rows.length : inset, flipX, flipY)));
 
-  if (h < 64) { box(4, 6, line); corners(CARD_SPARK, 2); }     // a thin card only has room for a little one
+  if (frame === "trim") { box(2, 4, line); corners(CARD_TIP, 1); }
+  else if (frame === "curls") { box(2, 9, line); corners(CARD_CURL, 1); }
+  else if (h < 64) { box(4, 6, line); corners(CARD_SPARK, 2); }     // a thin card only has room for a little one
   else if (frame === "swirls") { box(4, 12, line); box(6, 18, shine); corners(CARD_SWIRL, 4); }
-  else if (frame === "stars") { box(5, 13, shine); box(7, 10, line); corners(CARD_STAR, 2); }
+  else if (frame === "stars") { const near = look.near || 0; box(5 - near, 13, shine); box(7 - near, 10, line); corners(CARD_STAR, 2 - near); }     // "near" puts it closer to the edge
   else {
     for (let y = 4; y < h - 4; y++) for (let x = 4; x < w - 4; x++) {
       const [across, down] = [Math.min(x, w - 1 - x) - 4, Math.min(y, h - 1 - y) - 4], deep = Math.min(across, down);
@@ -124,3 +128,105 @@ const cardChanges = new MutationObserver(changes => {
   new Set(changes.filter(change => change.type === "attributes").map(change => change.target)).forEach(paintCard);
 });
 cardChanges.observe(document.getElementById("choices"), { childList: true, subtree: true, attributeFilter: ["aria-pressed"] });
+
+// ---------- THE LOGO: big gold letters ----------
+// The big letters are shapes, with 1 as their full height. Their widths come first.
+const LOGO_LETTERS = {
+  M: [1.06, [[0, 0], [0.3, 0], [0.53, 0.46], [0.76, 0], [1.06, 0], [1.06, 0.11], [0.97, 0.16], [0.97, 0.84], [1.06, 0.89], [1.06, 1], [0.66, 1], [0.66, 0.89], [0.74, 0.84], [0.74, 0.4], [0.53, 0.8], [0.32, 0.4], [0.32, 0.84], [0.4, 0.89], [0.4, 1], [0, 1], [0, 0.89], [0.09, 0.84], [0.09, 0.16], [0, 0.11]]],
+  I: [0.5, [[0, 0], [0.5, 0], [0.5, 0.11], [0.38, 0.17], [0.38, 0.43], [0.46, 0.5], [0.38, 0.57], [0.38, 0.83], [0.5, 0.89], [0.5, 1], [0, 1], [0, 0.89], [0.12, 0.83], [0.12, 0.57], [0.04, 0.5], [0.12, 0.43], [0.12, 0.17], [0, 0.11]]],
+  S: [0.72, [[0.58, 0], [0.7, 0], [0.7, 0.34], [0.58, 0.34], [0.5, 0.2], [0.38, 0.15], [0.28, 0.18], [0.26, 0.26], [0.32, 0.34], [0.56, 0.46], [0.7, 0.58], [0.72, 0.76], [0.64, 0.92], [0.48, 1], [0.3, 1], [0.16, 0.94], [0.13, 1], [0.01, 1], [0.01, 0.64], [0.13, 0.64], [0.21, 0.79], [0.34, 0.86], [0.45, 0.83], [0.48, 0.74], [0.42, 0.66], [0.18, 0.54], [0.04, 0.42], [0.01, 0.25], [0.08, 0.08], [0.22, 0], [0.38, 0], [0.54, 0.06]]],
+  T: [0.84, [[0, 0], [0.84, 0], [0.84, 0.34], [0.74, 0.34], [0.68, 0.17], [0.55, 0.17], [0.55, 0.83], [0.67, 0.89], [0.67, 1], [0.17, 1], [0.17, 0.89], [0.29, 0.83], [0.29, 0.17], [0.16, 0.17], [0.1, 0.34], [0, 0.34]]],
+};
+const LOGO_SMALL = {
+  I: ["####", ".##.", ".##.", ".##.", ".##.", ".##.", "####"], N: ["##..##", "###.##", "######", "##.###", "##..##", "##..##", "##..##"],
+  T: ["######", "#.##.#", "..##..", "..##..", "..##..", "..##..", ".####."], O: [".####.", "##..##", "##..##", "##..##", "##..##", "##..##", ".####."],
+  H: ["##..##", "##..##", "##..##", "######", "##..##", "##..##", "##..##"], E: ["######", "##...#", "##.#..", "####..", "##.#..", "##...#", "######"],
+};
+
+// Draw the logo with its big letters this many dots high. The little ones are twice the size on the title screen.
+function drawLogo(tall) {
+  const grow = tall > 30 ? 2 : 1, gap = Math.round(tall / 9), edge = grow + 1, small = 7 * grow;
+  const wide = [..."MIST"].reduce((n, letter) => n + Math.round(LOGO_LETTERS[letter][0] * tall) + gap, -gap), side = 25 * grow, w = edge * 2 + side + gap * 2 + wide, h = tall + edge * 2;
+  const canvas = Object.assign(document.createElement("canvas"), { width: w, height: h }), pen = canvas.getContext("2d");
+  const left = edge, top = edge;
+  pen.fillStyle = "#fff";
+  const little = (word, x, y) => [...word].forEach(letter => {
+    LOGO_SMALL[letter].forEach((row, r) => [...row].forEach((dot, c) => { if (dot === "#") pen.fillRect(x + c * grow, y + r * grow, grow, grow); }));
+    x += (LOGO_SMALL[letter][0].length + 1) * grow;
+  });
+  const gapDown = Math.floor((tall - small * 2) / 3);
+  little("INTO", left, top + gapDown);
+  little("THE", left + Math.round(2.5 * grow), top + tall - small - gapDown);
+  let x = left + side + gap * 2;
+  for (const letter of "MIST") {
+    const [width, points] = LOGO_LETTERS[letter];
+    pen.beginPath();
+    points.forEach(([a, b]) => pen.lineTo(x + a * tall, top + b * tall));
+    pen.fill();
+    x += Math.round(width * tall) + gap;
+  }
+  // Only whole dots, then an outline, and bands of gold.
+  const image = pen.getImageData(0, 0, w, h), { data } = image, solid = Array.from({ length: w * h }, (_, i) => data[i * 4 + 3] > 120);
+  const is = (a, b) => a >= 0 && b >= 0 && a < w && b < h && solid[b * w + a];
+  const bands = ["#fff6d6", "#ffe9a8", "#f9d06a", "#eeb23f", "#cf8a2c", "#a8642a"];
+  const put = (a, b, colour) => { const i = (b * w + a) * 4; [1, 3, 5].forEach((at, n) => { data[i + n] = parseInt(colour.slice(at, at + 2), 16); }); data[i + 3] = 255; };
+  for (let b = 0; b < h; b++) for (let a = 0; a < w; a++) {
+    data[(b * w + a) * 4 + 3] = 0;
+    if (is(a, b)) {
+      const far = (b - top) / tall * bands.length, step = Math.floor(far), mix = far - step > 0.6 && (a + b) % 2 ? 1 : 0;
+      put(a, b, !is(a, b - 1) || !is(a - 1, b) ? "#fffbe8" : !is(a + 1, b) || !is(a, b + 1) ? "#8a4a22" : bands[Math.min(bands.length - 1, step + mix)]);
+      continue;
+    }
+    let near = false;
+    for (let d = -edge; d <= edge && !near; d++) for (let c = -edge; c <= edge && !near; c++) near = Math.hypot(c, d) <= edge + 0.3 && is(a + c, b + d);
+    if (near) put(a, b, "#0c171d");
+  }
+  pen.putImageData(image, 0, 0);
+  return canvas;
+}
+
+// ---------- THE REST OF THE PAGE: the top bar, the text box, the crew and the buttons, drawn to match the cards ----------
+const PANEL_LOOKS = {
+  bar:    { ...CARD_LOOKS.blue, frame: "trim", round: 3 },
+  text:   { ...CARD_LOOKS.blue, near: 3 },
+  plaque: { ...CARD_LOOKS.stop, frame: "trim", round: 3 },
+  button: { ...CARD_LOOKS.blue, frame: "trim", round: 3, paper: ["#2f5768", "#294e5e", "#376478"], edge: "#1a3542" },
+  gold:   { ...CARD_LOOKS.picked, frame: "trim", round: 3, line: "#a8682a" },
+  crew:   { ...CARD_LOOKS.stop, frame: "curls", round: 5 },
+  chosen: { ...CARD_LOOKS.picked, frame: "curls", round: 5, line: "#8d5320" },
+};
+const panelLook = panel => PANEL_LOOKS[panel.matches("header") ? "bar" : panel.matches("#log, #best, #result") ? "text" : panel.id === "score" ? "plaque"
+  : panel.matches("header *") ? "button" : panel.matches("#actions *") ? "gold" : panel.getAttribute("aria-pressed") === "true" ? "chosen" : "crew"];
+
+// These keep their words as they are, so the picture goes in their background.
+function paintPanel(panel) {
+  const dot = document.getElementById("board").clientHeight / 580 * 2, { offsetWidth, offsetHeight } = panel;
+  if (!offsetWidth || !dot) return;
+  const [w, h] = [offsetWidth, offsetHeight].map(size => Math.round(size / dot));
+  const look = panelLook(panel), small = panel.id === "log" ? w < 200 : h < 64;      // on a phone there is only room for a simple frame
+  const canvas = panel.matches("h1") ? drawLogo(document.body.dataset.phase === "crew" ? 40 : 18) : drawCard(w, h, small ? { ...look, frame: "trim" } : look, panel.id || panel.textContent.slice(0, 6));
+  panel.style.backgroundImage = `url(${canvas.toDataURL()})`;
+}
+const panelSizes = new ResizeObserver(changes => changes.forEach(({ target }) => paintPanel(target)));
+document.querySelectorAll("header, header h1, #score, header button, summary, #log, #actions button, #best, #result").forEach(panel => panelSizes.observe(panel));
+new MutationObserver(changes => {
+  changes.forEach(({ type, target, addedNodes }) => type === "childList" ? addedNodes.forEach(tile => tile.nodeType === 1 && tile.matches("#party > *") && panelSizes.observe(tile)) : paintPanel(target));
+}).observe(document.getElementById("party"), { childList: true, subtree: true, attributeFilter: ["aria-pressed"] });
+
+// Little pictures for the top bar, each in a round gold frame like the ones on the cards.
+const BADGES = {
+  Food: [["...####......", "..#mmmm#.....", ".#mllmmm#....", "#mllmmmmm#...", "#mlmmmmmm#...", "#mmmmmmmd#...", "#mmmmmmdd#...", ".#mmmmdd#....", "..##ddd##.##.", "....###bb#bb#", "......#bbbbb#", ".......##bb#.", "........#bbb#", ".........###."], { m: "#b5533a", l: "#e08a5c", d: "#7c3128", b: "#f7ecd2" }],
+  Water: [[".....#.....", "....#m#....", "....#m#....", "...#mmm#...", "..#lmmmm#..", ".#lmmmmmm#.", ".#lmmmmmd#.", ".#llmmmmd#.", ".#mlmmmdd#.", "..#mmddd#..", "...#####..."], { m: "#3f9fd0", l: "#c9f0fb", d: "#24679a" }],
+  Flood: [["...###......", "..#lll##....", ".#llmmml#...", "#lmm##mml#..", "#mm#..#mm#..", "#mmm##mmmm##", "#mmmmmmmddd#", ".##########."], { m: "#3f9fd0", l: "#e6fafd", d: "#24679a" }],
+};
+function badge(name) {
+  const size = 21, canvas = Object.assign(document.createElement("canvas"), { width: size, height: size, className: "icon" }), pen = canvas.getContext("2d"), [rows, colours] = BADGES[name];
+  const dot = (x, y, colour) => { pen.fillStyle = colour; pen.fillRect(x, y, 1, 1); };
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const far = Math.hypot(x - 10, y - 10);
+    if (far <= 10.3) dot(x, y, far > 9.3 ? "#0c171d" : far > 7.9 ? (x + y < 18 ? "#ffe08a" : "#c48a2b") : name === "Food" ? "#8fb9b4" : "#ecd7a8");
+  }
+  const [left, top] = [Math.round((size - rows[0].length) / 2), Math.round((size - rows.length) / 2)];
+  rows.forEach((row, y) => [...row].forEach((mark, x) => { if (mark !== ".") dot(left + x, top + y, mark === "#" ? "#14212b" : colours[mark]); }));
+  return canvas;
+}

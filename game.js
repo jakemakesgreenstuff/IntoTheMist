@@ -259,28 +259,36 @@ function addCargo(name, trader = false) {
 function unstow(piece) {
   piece.col = piece.row = piece.box = null;
   piece.locked = false;
-  const top = phase === "trade" && !piece.trader ? OFFER_ROW : 0;
-  const bottom = phase === "trade" && piece.trader ? OFFER_ROW - 1 : DOCK_ROWS;
+  const top = phase !== "trade" ? 0 : piece.trader ? SHOP_ROW : OFFER_ROW;
+  const bottom = phase === "trade" && piece.trader ? OFFER_ROW - 1 : phase === "dock" ? DOCK_FLOOR : DOCK_ROWS;
   const sameSide = pieces.filter(p => p !== piece && p.col === null &&
     (phase !== "trade" || p.trader === piece.trader));
   // Keep clear of anything floating in the water, if there is room.
   piece.dock = adrift.length && freeSpot(piece, sameSide, top, ADRIFT_ROW) || freeSpot(piece, sameSide, top, bottom);
   if (piece.dock) return;
 
-  // Too crowded: lay this side out again, biggest first.
-  const area = p => p.shape.length * p.shape[0].length;
-  const placed = [];
-  [...sameSide, piece].sort((a, b) => area(b) - area(a)).forEach(p => {
-    // With no room left at all they overlap, but each one still shows.
-    p.dock = freeSpot(p, placed, top, bottom) || [Math.min(DOCK_COLS - p.shape[0].length, placed.length * 1.5 % DOCK_COLS), Math.max(top, bottom - p.shape.length)];
-    placed.push(p);
-  });
+  // Too crowded: lay this side out again. Try the biggest, the tallest, then the widest first, and then with no gaps at all.
+  const high = p => p.shape.length, wide = p => p.shape[0].length;
+  const orders = [p => high(p) * wide(p), p => high(p) * 10 + wide(p), p => wide(p) * 10 + high(p)];
+  const layouts = [[0.5, 0], [0]].flatMap(gaps => orders.map(order => () => {
+    const placed = [];
+    let fits = true;
+    [...sameSide, piece].sort((a, b) => order(b) - order(a)).forEach(p => {
+      const spot = freeSpot(p, placed, top, bottom, gaps);
+      fits &&= Boolean(spot);
+      // With no room left at all they overlap, but each one still shows.
+      p.dock = spot || [Math.min(DOCK_COLS - wide(p), placed.length * 1.5 % DOCK_COLS), Math.max(top, bottom - high(p))];
+      placed.push(p);
+    });
+    return fits;
+  }));
+  layouts.some(layOut => layOut()) || layouts[0]();
 }
 
 // The first spot between two rows where an item doesn't touch the others, or null if none.
-function freeSpot(piece, others, top, bottom) {
+function freeSpot(piece, others, top, bottom, gaps = [0.5, 0]) {
   const w = piece.shape[0].length, h = piece.shape.length;
-  for (const gap of [0.5, 0]) {
+  for (const gap of gaps) {
     for (let y = top; y + h <= bottom; y += 0.5) {
       for (let x = 0; x + w <= DOCK_COLS; x += 0.5) {
         const clear = others.every(({ dock, shape }) =>
@@ -1688,7 +1696,9 @@ function savedName() {
 function openTrade(event, news) {
   phase = "trade";
   trading = event.trade;
-  [pickRandom(event.trade.oneOf), ...event.trade.always].forEach(name => addCargo(name, true));
+  // The tallest things go in the crate first, as that packs them best.
+  const size = ({ shape }) => shape.length * 10 + shape[0].length;
+  [pickRandom(event.trade.oneOf), ...event.trade.always].map(name => makePiece(name, true)).sort((a, b) => size(b) - size(a)).forEach(piece => { pieces.push(piece); unstow(piece); });
   say(`${news}${titleOf(event)}: Drag goods into your hold, and drag cargo out as your offer. ` +
     `For every ${FREE_SQUARE} squares you offer, you get 1 more free.`);
 }
@@ -2249,40 +2259,27 @@ function drawSupplies() {
     const amount = supply(name), left = GRACE_STOPS - missed[name];
     const short = amount < needed;
     const raw = pieces.filter(p => countsAs(p, name) && p.item.raw && !p.cooked && inHold(p)).reduce((n, p) => n + cells(p.shape).length, 0);
-    return [name === "Food" ? FOOD_ICON : ITEMS.find(item => item.name === name).icon || name, amount, `\u2212${needed}` + (raw ? `, ${raw} raw` : "") + (short ? `, ${plural(Math.max(0, left))} left` : ""), amount <= needed,
+    return [name, amount, `\u2212${needed}` + (raw ? `, ${raw} raw` : "") + (short ? `, ${plural(Math.max(0, left))} left` : ""), amount <= needed,
       `${name}: ${amount} aboard${raw ? `, and ${raw} of it is raw` : ""}. The next stop uses ${needed}.` + (short ? ` ${plural(Math.max(0, left))} left to find enough.` : "")];
   });
-  const used = pieces.filter(onDeck).reduce((n, p) => n + cells(p.shape).length, 0);
   const total = cells(hold).length;
-  entries.push(["\u{1F4E6}", `${used}/${total - broken.length}`, "", false, `Hold: ${used} of ${total - broken.length} squares used.`]);
   const hull = [];
   if (broken.length) {
     // While there is damage, say how long is left before it floods or sinks the ship.
     const flooded = floodedSquares().length, left = stopsToSink();
     const untilFlood = floodStops() - Math.max(...broken.map(hole => leakAge[hole] || 0));
     const note = !flooded ? `floods in ${plural(untilFlood)}` : phase === "over" ? "" : left ? `sinks in ${plural(left)}` : "repair now or sink";
-    hull.push(["\u{1F30A}", `${flooded}/${total}`, note, true, `Flooding: ${flooded} of ${total} squares under water. ${note}`]);
+    hull.push(["Flood", `${flooded}/${total}`, note, true, `Flooding: ${flooded} of ${total} squares under water. ${note}`]);
   }
   const show = ([icon, words, note, worry, description]) => {
     const entry = Object.assign(document.createElement("span"), { title: description, className: worry ? "low" : "" });
     entry.setAttribute("aria-label", description);
     entry.setAttribute("role", "img");
-    entry.append(pixelIcon(icon), ` ${words} `, Object.assign(document.createElement("small"), { textContent: note ? `(${note})` : "" }));
+    entry.append(badge(icon), ` ${words} `, Object.assign(document.createElement("small"), { textContent: note ? `(${note})` : "" }));
     return entry;
   };
   box.replaceChildren(...entries.map(show));
   document.getElementById("hull").replaceChildren(...hull.map(show));
-}
-
-// A tiny picture of an emoji, which style.css stretches so that it looks like pixel art.
-function pixelIcon(icon) {
-  const picture = Object.assign(document.createElement("canvas"), { width: 16, height: 16, className: "icon" });
-  const pen = picture.getContext("2d");
-  pen.font = "13px sans-serif";
-  pen.textAlign = "center";
-  pen.textBaseline = "middle";
-  pen.fillText(icon, 8, 9);
-  return picture;
 }
 
 // List the Relics left on an altar, and what each one does.
@@ -3057,7 +3054,140 @@ function drawDive() {
 function drawPiece(p) {
   const [x, y] = position(p).map(Math.round), look = looksOf(p), drawn = ready(look.crate ? crates : sheet);
   if (p === held || !drawn) drawBox(cells(p.shape), x, y, look.color);
-  if (drawn) ctx.drawImage(pictureOf(look, p.item.shape, p.shape), x - CELL / 2, y - CELL / 2, (p.item.shape[0].length + 1) * CELL, (p.item.shape.length + 1) * CELL);
+  if (!drawn) return;
+  const picture = pictureOf(look, p.item.shape, p.shape), wide = (p.item.shape[0].length + 1) * CELL, high = (p.item.shape.length + 1) * CELL;
+  if (unpaid(p)) ctx.drawImage(ringRound(picture), x - CELL / 2 - RING, y - CELL / 2 - RING, wide + 2 * RING, high + 2 * RING);
+  ctx.drawImage(picture, x - CELL / 2, y - CELL / 2, wide, high);
+}
+
+// ---------- THE TRADER'S SHOP: a counter with scales and coins on it, a big open crate for the stock, and another for your offer ----------
+const SHOP_ROW = 1.5;                  // the stock goes below this row of the cargo area, inside the crate
+const SHOP = { x: 626, y: 36, w: 568, h: 544, dot: 2 };     // where it is on the board, and how big its dots are
+const shops = {};                      // both shops, once they have been drawn: ordinary and ghostly
+
+function drawShop(ghostly) {
+  const key = ghostly ? "ghostly" : "ordinary";
+  shops[key] ??= makeShop(ghostly);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(shops[key], SHOP.x, SHOP.y, SHOP.w, SHOP.h);
+}
+
+// An open crate: an outside edge, then the inside, with straw in the bottom and iron on the corners.
+function drawCrate(box, W, cy, ch, ghostly) {
+  const end = cy + ch;
+  box(0, cy, W, ch, INK);
+  box(1, cy + 1, W - 2, ch - 2, "#a9713f"); box(1, cy + 1, W - 2, 1, "#d49a5e"); box(1, end - 2, W - 2, 1, "#74482a");
+  box(4, cy + 3, W - 8, ch - 6, INK);
+  box(5, cy + 4, W - 10, ch - 8, ghostly ? "#1d1626" : "#5d4030");
+  for (let y = cy + 4; y < end - 6; y += 17) {
+    box(5, y, W - 10, 1, ghostly ? "#0d0a14" : "#432c21"); box(5, y + 1, W - 10, 1, ghostly ? "#3a3048" : "#6b4b38");
+    for (let x = 14 + y * 7 % 31; x < W - 24; x += 47) if (y + 6 + x % 5 < end - 6) box(x, y + 6 + x % 5, 9 + x % 6, 1, ghostly ? "#2c2338" : "#4f3628");
+  }
+  box(5, cy + 4, W - 10, 2, ghostly ? "#0d0a14" : "#3a261d");
+  for (let x = 7; x < W - 9; x += 3) { const n = (x * 37 + 11) % 13; box(x, end - 6 - n % 4, 1, 2 + n % 4, n % 2 ? "#d9b45f" : "#b38a3d"); if (n > 8) box(x - 1, end - 5 - n % 3, 5, 1, "#e9cb7e"); }
+  for (const x of [0, W - 11]) for (const y of [cy, end - 11]) { box(x, y, 11, 11, INK); box(x + 1, y + 1, 9, 9, "#6f7d85"); box(x + 1, y + 1, 9, 1, "#a3b0b6"); box(x + 4, y + 4, 3, 3, "#39444a"); box(x + 4, y + 4, 2, 1, "#c6d0d4"); }
+}
+
+function makeShop(ghostly) {
+  const W = SHOP.w / SHOP.dot, H = SHOP.h / SHOP.dot, shop = Object.assign(document.createElement("canvas"), { width: W, height: H }), pen = shop.getContext("2d");
+  const box = (x, y, w, h, color) => { pen.fillStyle = color; pen.fillRect(x, y, w, h); };
+  const top = 28;                      // where things stand on the counter
+  // The counter, with a worn front made of planks. The crate hides the bottom of it.
+  box(3, top - 2, W - 6, 20, INK);
+  box(4, top - 1, W - 8, 4, "#c98f52"); box(4, top - 1, W - 8, 1, "#e6b273"); box(4, top + 3, W - 8, 1, "#6b4326");
+  box(7, top + 4, W - 14, 14, "#8d5f3a");
+  for (let x = 7; x < W - 7; x += 23) { box(x, top + 4, 1, 14, "#5b3a22"); box(x + 1, top + 4, 1, 14, "#a87448"); }
+  drawCrate(box, W, 36, 111, ghostly);
+  drawCrate(box, W, 160, 112, ghostly);
+
+  // A pile of coins, each one a flat oval from the side.
+  const coins = (x, many) => { for (let i = 0; i < many; i++) { const y = top - 2 - i * 3, dx = (i * 5 + x) % 3 - 1; box(x + dx, y - 1, 11, 4, INK); box(x + dx + 1, y, 9, 2, "#e0a22e"); box(x + dx + 1, y, 9, 1, "#ffe08a"); box(x + dx + 8, y + 1, 2, 1, "#a86b1c"); } };
+  // Brass scales, tipped by the gold in one pan.
+  const scales = x => {
+    const brass = "#d9a441", light = "#ffe3a0", dark = "#8f6224";
+    box(x + 12, top - 1, 15, 2, INK); box(x + 14, top - 3, 11, 3, INK); box(x + 15, top - 2, 9, 2, brass); box(x + 15, top - 2, 9, 1, light);
+    box(x + 18, 4, 3, top - 7, INK); box(x + 19, 4, 1, top - 7, brass); box(x + 17, 2, 5, 4, INK); box(x + 18, 3, 3, 2, light);
+    for (let i = -14; i <= 14; i++) { const y = 7 + Math.round(i / 5); box(x + 19 + i, y - 1, 1, 3, INK); } for (let i = -13; i <= 13; i++) box(x + 19 + i, 7 + Math.round(i / 5), 1, 1, i % 4 ? brass : light);
+    for (const [px, py, full] of [[x + 6, 5, false], [x + 32, 10, true]]) {
+      for (let i = 0; i < 8; i++) { box(px - Math.ceil(i * 0.6), py + i, 1, 1, dark); box(px + Math.ceil(i * 0.6), py + i, 1, 1, dark); }
+      if (full) { box(px - 4, py + 5, 8, 4, INK); box(px - 3, py + 6, 6, 2, "#f0b93c"); box(px - 2, py + 6, 2, 1, light); }
+      box(px - 7, py + 8, 15, 2, INK); box(px - 6, py + 9, 13, 3, INK); box(px - 6, py + 8, 13, 1, light); box(px - 5, py + 9, 11, 1, brass); box(px - 3, py + 10, 7, 1, dark);
+    }
+  };
+  coins(18, 2); coins(31, 5); coins(45, 3); coins(74, 1);
+  scales(122);
+  coins(188, 2); coins(218, 4); coins(231, 6); coins(245, 2);
+  if (ghostly) {
+    pen.globalCompositeOperation = "source-atop";     // only over what is there already
+    box(0, 0, W, H, "rgba(90, 200, 196, 0.36)");
+    pen.globalCompositeOperation = "source-over";
+    // Cobwebs in the top corners of both crates.
+    pen.fillStyle = "rgba(225, 255, 250, 0.75)";
+    for (const y of [47, 171]) for (const [x, d] of [[11, 1], [W - 12, -1]]) for (let i = 0; i < 17; i++) {
+      for (const [a, b] of [[i, 0], [0, i], [i, Math.round(i * 0.9)]]) pen.fillRect(x + d * a, y - 6 + b, 1, 1);
+      if (i < 11) pen.fillRect(x + d * i, y + 4 - i - Math.round(i * (10 - i) / 12), 1, 1);
+      if (i < 6) pen.fillRect(x + d * i, y - 1 - i, 1, 1);
+    }
+  }
+  return shop;
+}
+
+// ---------- THE DOCK: the same crate, standing on wooden legs in the water ----------
+const DOCK_FLOOR = 10;                 // cargo on the dock stays above this row, inside the crate
+let dockPicture = null;                // once it has been drawn
+
+function drawDock() {
+  dockPicture ??= makeDock();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(dockPicture, SHOP.x, SHOP.y, SHOP.w, SHOP.h);
+}
+
+function makeDock() {
+  const W = SHOP.w / SHOP.dot, H = SHOP.h / SHOP.dot, dock = Object.assign(document.createElement("canvas"), { width: W, height: H }), pen = dock.getContext("2d");
+  const box = (x, y, w, h, color) => { pen.fillStyle = color; pen.fillRect(x, y, w, h); };
+  const floor = 222, legs = [14, 95, 176, 257], water = floor + 15;     // the bottom of the crate, where the legs are, and where the water comes up to
+  // Slanting braces between the legs, behind them.
+  for (let i = 0; i < 3; i++) for (const d of [1, -1]) for (let n = 0; n < 69; n++) {
+    const x = d > 0 ? legs[i] + 13 + n : legs[i + 1] - 1 - n, y = floor + 8 + Math.round(n * 0.42);
+    box(x, y - 1, 1, 6, INK); box(x, y, 1, 4, "#6b4326"); box(x, y, 1, 1, "#8d5f3a");
+  }
+  // The legs: round posts with a grain, an iron band, and weed and barnacles lower down.
+  legs.forEach((x, i) => {
+    box(x - 1, floor, 15, H - floor, INK);
+    box(x, floor, 13, H - floor, "#8d5f3a"); box(x + 1, floor, 3, H - floor, "#b57d4a"); box(x + 9, floor, 4, H - floor, "#6b4326");
+    for (let y = floor + 9; y < H; y += 7) box(x + 4 + (y + i) % 4, y, 1, 4, "#6b4326");
+    box(x - 1, floor + 8, 15, 5, INK); box(x, floor + 9, 13, 3, "#6f7d85"); box(x, floor + 9, 13, 1, "#a3b0b6");
+    for (let n = 0; n < 13; n++) box(x + n, water, 1, 3 + (n * 7 + i * 5) % 6, n % 3 ? "#3f7a4a" : "#5fa05a");
+    for (let n = 0; n < 5; n++) { const bx = x + 1 + (n * 5 + i * 3) % 10, by = water + 11 + n * 4; box(bx, by, 2, 2, "#d8d2bd"); box(bx + 1, by + 1, 1, 1, "#8c8672"); }
+  });
+  // Under the water everything turns bluer, then fades away into the deep.
+  const shade = (from, to, mode) => { const g = pen.createLinearGradient(0, water, 0, H); g.addColorStop(0, from); g.addColorStop(1, to); pen.globalCompositeOperation = mode; box(0, water, W, H - water, g); pen.globalCompositeOperation = "source-over"; };
+  shade("rgba(38, 120, 140, 0.3)", "rgba(24, 84, 112, 0.75)", "source-atop");
+  shade("rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0.85)", "destination-out");
+  // Foam where the water laps round each leg.
+  legs.forEach((x, i) => { box(x - 6, water, 25, 2, "#d9f2e4"); box(x - 9 - i % 2 * 2, water + 2, 9, 1, "#d9f2e4"); box(x + 15, water + 2, 8 + i % 2 * 3, 1, "#d9f2e4"); box(x - 2, water - 1, 6, 1, "#ffffff"); });
+  // The beam the crate stands on, then the crate.
+  box(5, floor - 1, W - 10, 8, INK); box(6, floor, W - 12, 6, "#a9713f"); box(6, floor, W - 12, 1, "#5b3a22"); box(6, floor + 5, W - 12, 1, "#74482a");
+  for (const x of legs) { box(x + 3, floor + 2, 2, 2, "#39444a"); box(x + 8, floor + 2, 2, 2, "#39444a"); }
+  drawCrate(box, W, 2, floor - 2, false);
+  return dock;
+}
+
+// Is this in your hold, but not paid for yet?
+const unpaid = piece => piece.trader && onDeck(piece) && piece !== held;
+
+// A light blue ring that follows the edge of an item's picture. It is RING wider than the picture on every side.
+const RING = 4, rings = new WeakMap();
+function ringRound(picture) {
+  if (!rings.has(picture)) {
+    const edge = RING * SHARPNESS, ring = Object.assign(document.createElement("canvas"), { width: picture.width + 2 * edge, height: picture.height + 2 * edge }), pen = ring.getContext("2d");
+    for (let x = -edge; x <= edge; x += 2) for (let y = -edge; y <= edge; y += 2) if (Math.hypot(x, y) <= edge + 0.5) pen.drawImage(picture, edge + x, edge + y);
+    pen.globalCompositeOperation = "source-in";     // turn all of it blue
+    pen.fillStyle = "#7fdcff";
+    pen.fillRect(0, 0, ring.width, ring.height);
+    rings.set(picture, ring);
+  }
+  return rings.get(picture);
 }
 
 // The strip under the boat where things go overboard, or are sold. It lights up when the item is over it.
@@ -3151,7 +3281,9 @@ function draw() {
   const titles = { dock: "Dock", choose: "Where to?", stow: adrift.length ? "Cargo adrift" : "Cargo to stow", trade: "Trader's goods", over: "The voyage ends" };
   title(titles[phase] + (phase === "dock" ? "" : `   (${AREAS[area].name}${laps ? `, lap ${laps + 1}` : ""}, ${stops} ${stops === 1 ? "stop" : "stops"} made)`), DOCK_X, 32);
 
+  if (phase === "dock") drawDock();
   if (phase === "trade") {
+    drawShop(trading.ghostly);
     const { cost, offered, free, paid } = deal();
     title(`Your offer: ${offered}${free ? ` + ${free} free = ${paid}` : ""}   Cost: ${cost}`, DOCK_X, DOCK_Y + OFFER_ROW * CELL - 14, paid < cost ? "#ffb09c" : CREAM);
   }
@@ -3185,7 +3317,8 @@ function draw() {
     ctx.stroke();
   });
 
-  pieces.forEach(p => { if (!p.box && (!drag || p !== drag.piece)) drawPiece(p); });
+  // The ones with a ring go on top, so that nothing covers it.
+  [...pieces].sort((a, b) => unpaid(a) - unpaid(b)).forEach(p => { if (!p.box && (!drag || p !== drag.piece)) drawPiece(p); });
   flooded.forEach(([c, r]) => drawWater(HOLD_X + c * CELL, HOLD_Y + r * CELL));
   if (flooded.length) {                 // show the cargo through the water, so it is easy to see
     ctx.globalAlpha = 0.5;

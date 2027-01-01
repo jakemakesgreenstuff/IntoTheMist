@@ -2199,6 +2199,66 @@ function checkTrading() {
     visit(EVENTS.find(event => event.name === "Trade Post"));
     return pieces.some(p => p.trader && p.item.name === "Cask");
   });
+  // Which shops and docks get drawn, and which items get a blue ring.
+  const watchDrawing = () => {
+    const usual = [drawShop, drawDock, ringRound], seen = { shops: [], docks: 0, rings: 0 };
+    drawShop = ghostly => { seen.shops.push(Boolean(ghostly)); usual[0](ghostly); };
+    drawDock = () => { seen.docks++; usual[1](); };
+    ringRound = picture => { seen.rings++; return usual[2](picture); };
+    try { draw(); } finally { [drawShop, drawDock, ringRound] = usual; }
+    if (!ready(sheet)) seen.rings = pieces.filter(unpaid).length;     // nothing has a picture to put a ring round yet
+    return seen;
+  };
+  // Loose items that stick out of a crate. Its inside goes from one height on the board to another.
+  const outside = (list, from, to) => list.filter(({ dock: [x, y], shape }) => x < 0 || x + shape[0].length > DOCK_COLS || DOCK_Y + y * CELL < from || DOCK_Y + (y + shape.length) * CELL > to).map(p => p.item.name);
+  check("The trader's goods stay in the top crate, and your offer in the bottom one", () => {
+    for (const name of ["Trade Post", "Ghost Ship"]) for (let i = 0; i < 40; i++) {
+      sailWith("Planks", "Rope");
+      unseen(() => visit(EVENTS.find(event => event.name === name)));
+      pieces.filter(p => !p.trader && !isHammock(p)).forEach(unstow);
+      const loose = pieces.filter(p => p.col === null), out = [...outside(loose.filter(p => p.trader), 112, 326), ...outside(loose.filter(p => !p.trader), 360, 576)];
+      if (out.length) return `${out} at the ${name}`;
+    }
+    return true;
+  });
+  check("Only Ghost Ships have a haunted shop, and nowhere else has a shop at all", () => {
+    for (const event of EVENTS.filter(one => one.trade)) {
+      sailWith();
+      if (watchDrawing().shops.length) return "there is a shop out at sea";
+      visit(event);
+      const { shops, docks } = watchDrawing();
+      if (shops.join() !== String(event.name === "Ghost Ship") || docks) return `the ${event.name} looks wrong`;
+    }
+    return true;
+  });
+  check("Only things in your hold that aren't paid for have a blue ring", () => {
+    sailWith("Planks");
+    visit(trader);
+    if (watchDrawing().rings) return "nothing has been taken yet";
+    const wanted = goods("Planks");
+    wanted.shape = ["#"];
+    stow(wanted);
+    if (watchDrawing().rings !== 1) return "what you take should have a ring";
+    unstow(wanted);
+    if (watchDrawing().rings) return "the ring should go when you put it back";
+    stow(wanted);
+    unstow(pieces.find(p => p.item.name === "Planks" && !p.trader));
+    setSail();
+    return phase !== "trade" && pieces.includes(wanted) && !watchDrawing().rings || "the ring should go once it is paid for";
+  });
+  check("Everything fits in the crate on the dock without overlapping", () => {
+    for (let i = 0; i < 60; i++) {
+      unseen(loadedDock);
+      if (i % 2) { stowAll(); [...pieces].reverse().forEach(unstow); }
+      const loose = pieces.filter(p => p.col === null), out = outside(loose, 48, 472);
+      if (out.length) return `${out} sticks out`;
+      const clash = loose.find((p, n) => loose.slice(n + 1).some(q => p.dock[0] < q.dock[0] + q.shape[0].length && q.dock[0] < p.dock[0] + p.shape[0].length && p.dock[1] < q.dock[1] + q.shape.length && q.dock[1] < p.dock[1] + p.shape.length));
+      if (clash) return `${clash.item.name} overlaps something`;
+    }
+    if (watchDrawing().docks !== 1) return "the dock should be there";
+    sailWith();
+    return !watchDrawing().docks || "the dock should be left behind";
+  });
   check("A Lamp or a Spyglass can be traded away", () => {
     for (const name of NEVER_SOLD) {
       sailWith(name, "Water");
@@ -3242,6 +3302,34 @@ function checkCards() {
     offers = [EVENTS.find(event => !event.threat), EVENTS.find(event => event.threat)];
     draw();
     return looks() === "stop,threat,blue,blue" || `the choices show ${looks()}`;
+  });
+  check("The logo fits its space, with every letter in one piece", () => {
+    for (const [tall, w, h] of [[18, 95, 22], [40, 201, 46]]) {
+      const canvas = drawLogo(tall), there = solid(canvas);
+      if (canvas.width !== w || canvas.height !== h) return `it is ${canvas.width} by ${canvas.height}, and style.css expects ${w} by ${h}`;
+      for (const [x, y] of [[1, h / 2], [w / 2, 1], [w / 2, h - 1]].map(at => at.map(Math.floor))) {
+        if (![...Array(x < 5 ? h : w).keys()].some(i => x < 5 ? there(x, i) : there(i, y))) return "it should reach every edge";
+      }
+    }
+    return noneOf([..."INTOTHE"].filter(letter => new Set(LOGO_SMALL[letter].map(row => row.length)).size !== 1 || LOGO_SMALL[letter].length !== 7));
+  });
+  check("The top bar has a picture for each supply, and only mentions the hold when it is flooding", () => {
+    const wonky = Object.keys(BADGES).filter(name => new Set(BADGES[name][0].map(row => row.length)).size !== 1 || BADGES[name][0].some(row => [...row].some(mark => mark !== "." && mark !== "#" && !BADGES[name][1][mark])));
+    if (wonky.length) return `the picture for ${wonky} is broken`;
+    sailWith();
+    draw();
+    const count = id => document.querySelectorAll(`#${id} .icon`).length;
+    if (count("supplies") !== SUPPLIES.length || count("hull")) return `it shows ${count("supplies")} supplies and ${count("hull")} warnings`;
+    broken.push(cells(hold)[0]);
+    draw();
+    return count("hull") === 1 || "a hole should be mentioned";
+  });
+  check("The crew member you pick on an island has a gold card", () => {
+    sailWith();
+    visit(EVENTS.find(event => event.island));
+    selectCrew(crew[1]);
+    const looks = [...document.getElementById("party").children].map(tile => Object.keys(PANEL_LOOKS).find(name => PANEL_LOOKS[name] === panelLook(tile))).join();
+    return looks === crew.map((person, i) => i === 1 ? "chosen" : "crew").join() || `they look ${looks}`;
   });
 }
 

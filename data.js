@@ -47,7 +47,7 @@ const PUMP_SLOWS = 1;
 // "icon" is the emoji used for a supply at the top of the page.
 // "repairs: true" means the item can mend the hull. It loses one square for each smashed square it mends.
 const ITEMS = [
-  { name: "Water",       color: "#4f8fa8", picture: 0, at: [-0.35, -0.21, 2.78, 3.43], shape: ["##", "##", "##"], icon: "\u{1F4A7}",
+  { name: "Water",       color: "#4f8fa8", picture: 0, at: [-0.35, -0.21, 2.78, 3.43], shape: ["##", "##", "##"],
     text: "Fresh barrel water. Yer crew drinks at least two squares each stop. Three dry stops and the voyage ends." },
   { name: "Planks",      color: "#a9794a", picture: 46, at: [-0.33, -0.21, 2.67, 3.43], shape: ["##", "##", "##"], repairs: true,
     text: "Sturdy timber. Each square patches one damaged hull square and stops it flooding. Might prove handy ashore too." },
@@ -143,7 +143,6 @@ const ITEMS = [
 // Every kind of ordinary Food. They all feed the crew in the same way, one square at a time, so a bigger
 // one lasts longer. Everywhere else in this file, "Food" means a random one of these. Raw meat isn't here:
 // it is in ITEMS, because it only comes from islands. Raw Fish can turn up anywhere but on the dock at the start. Add a new Food by adding a line.
-const FOOD_ICON = "\u{1F356}";
 const FOODS = [
   { name: "Salt Pork",     color: "#c9605a", picture: 56, at: [-0.24, -0.36, 3.49, 3.61], shape: [".##", "###", "##."], text: "Mostly salt. The pork is a rumour." },
   { name: "Hardtack",      color: "#d9b679", picture: 28, at: [-0.2, -0.28, 2.4, 2.49], shape: ["##", "##"], text: "A biscuit that has outlived three captains." },
@@ -552,6 +551,7 @@ const LURED = { Happy: 0, Content: 20, Unhappy: 70 };
 // If there is a "uses" item, one of them is used up.
 // "without" names an item that you do very badly without: with none aboard, outcomes switch to their "unarmed" chances.
 // A trader has "trade" instead of outcomes: everything in "always", plus one pick from "oneOf".
+//   "ghostly: true" makes the shop look haunted.
 //   "curse" lists what might happen to you after a trade: "hurt" (someone gets hurt) or "hole" (one hole in the hull).
 // How often a "threat" turns up: the chance each time new places are offered, as a percentage, the most in
 // each area, and how many stops you get after facing one before the next.
@@ -675,7 +675,7 @@ const EVENTS = [
     names: ["The Unfinished Isle", "Yesterday", "The Island That Blinked", "Elsewhere", "Not Here"],
     island: { risk: 4, rocks: 0.25, campfire: 20, sometimes: { Lockpick: 40, Water: 20, "Wicker Basket": 50 }, washedUp: [1, 2], fields: 2, shifts: true, fog: true, ravine: true, chests: ["Food crate", "Crate", "Chest", "Chest"] } },
   { name: "Ghost Ship", kind: "trader", tag: "Ghost trader", symbol: 21, areas: [3, 5], rarity: { 5: 0.4 }, called: "The ghost of the {ship}", text: "She {fate}. Her crew would still like to trade.",
-    trade: { oneOf: ["Chest", "Hook"], always: ["Food", "Water", "Planks", "Cask", "Weapon", "Storage box"], curse: ["hurt", "hole"] } },
+    trade: { oneOf: ["Chest", "Hook"], always: ["Food", "Water", "Planks", "Cask", "Weapon", "Storage box"], curse: ["hurt", "hole"], ghostly: true } },
   { name: "Sirens", tag: "Sirens", symbol: 22, areas: [3, 5], called: "{name}", text: "Singing, from the rocks. Only a happy crew can be trusted not to listen.", lure: true,
     names: ["The Choir", "Three Sisters", "The Sweet Rocks", "Lullaby Point"],
     boost: { needs: ["Relic"], text: "The Relic hums, and drowns out the song." }, outcomes: [
