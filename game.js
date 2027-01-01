@@ -989,6 +989,14 @@ function canTurnUp(name) {
   return (!areas || areas.includes(area + 1)) && (!notWith || !crew.some(person => person[notWith]));
 }
 
+// Which of the Lamp and the Spyglass could be found here in a better version than the one aboard. In calm waters, any is better than none.
+// Whichever is needed to reach the next area comes first.
+function betterGear() {
+  const better = NEVER_SOLD.filter(name => levelOf(name) <= qualityHere(ITEMS.find(item => item.name === name)));
+  const needed = better.filter(name => !aboard(name) && AREAS[area + 1]?.needs.includes(name));
+  return needed.length ? needed : better;
+}
+
 function openIsland(event, news) {
   phase = "island";
   const spotter = whoManages("findsCache");
@@ -999,6 +1007,11 @@ function openIsland(event, news) {
     places: new Map(), selected: crew.find(person => !person.hurt) || null };
   const last = island.chests[event.island.chests.length - (event.island.ravine ? 2 : 1)];
   last.items = [...last.items, ...bonusItems(BONUS_LOOT.filter(name => name !== "Planks"))];
+  const better = betterGear(), shut = island.chests.filter(chest => !chest.cache && !chest.pickup);
+  if (better.length && Math.random() * 100 < BETTER_GEAR && !shut.some(chest => chest.items.some(name => better.includes(name)))) {
+    const lucky = pickRandom(shut);
+    lucky.items = [...lucky.items, pickRandom(better)];     // a new list, as the old one belongs to the event
+  }
   island.chests.forEach(chest => { chest.items = nameKinds(realFinds(luckOf(chest.items))); });
   if (event.island.fog) {
     island.land.forEach(spot => { spot.unseen = true; });
@@ -1451,21 +1464,24 @@ function openTrade(event, news) {
   trading = event.trade;
   [pickRandom(event.trade.oneOf), ...event.trade.always].forEach(name => addCargo(name, true));
   say(`${news}${titleOf(event)}: Drag goods into your hold, and drag cargo out as your offer. ` +
-    "Your offer must be at least as many squares as you take.");
+    `For every ${FREE_SQUARE} squares you offer, you get 1 more free.`);
 }
 
-// What you would take and what you would give, if the trade closed now.
+// What you would take and what you would give, if the trade closed now. "paid" is what your offer buys, with the free squares.
 function deal() {
   const squares = list => list.reduce((n, p) => n + cells(p.shape).length, 0);
   const taking = pieces.filter(p => p.trader && inHold(p));
   const giving = pieces.filter(p => !p.trader && !inHold(p));
-  return { taking, giving, cost: squares(taking), paid: squares(giving) };
+  const offered = squares(giving), free = Math.floor(offered / FREE_SQUARE);
+  return { taking, giving, cost: squares(taking), offered, free, paid: offered + free };
 }
 
 function closeTrade() {
-  const { taking, giving, cost, paid } = deal();
+  const { taking, giving, cost, offered, paid } = deal();
   if (paid < cost) {
-    say(`Your offer is ${cost - paid} short. Offer more, or put something back.`);
+    let more = 1;
+    while (offered + more + Math.floor((offered + more) / FREE_SQUARE) < cost) more++;
+    say(`Your offer isn't enough. Add ${more} more ${more === 1 ? "square" : "squares"}, or put something back.`);
     return;
   }
   if (giving.length && !taking.length) {
@@ -1744,8 +1760,9 @@ function visit(event) {
 }
 
 // Leave containers floating in the water, some with a find in them and some empty.
-function setAdrift(finds, { adrift: chance, empties = 0 }) {
+function setAdrift(finds, { adrift: chance, empties = 0, sure }) {
   const contents = [...finds.map(name => Math.random() * 100 < chance ? name : null), ...Array(empties).fill(null)];
+  if (sure && canTurnUp(sure)) contents[contents.length - 1] = sure;
   adrift = contents.map(item => ({ kind: pickRandom(CONTAINERS), item, opened: false, order: Math.random() })).sort((a, b) => a.order - b.order);
 }
 
@@ -2384,9 +2401,9 @@ function areaCard(next) {
 // Everything a destination might give you, for the better Spyglasses.
 function mightHold(event) {
   const items = event.trade ? [...event.trade.oneOf, ...event.trade.always]
-    : event.island ? [...event.island.chests.flat(), ...(event.island.pickups || []).filter(name => !pickedUp.includes(name)), ...Object.keys(event.island.sometimes || {}).filter(canTurnUp), ...(event.island.washedUp ? ["Loose Planks"] : [])]
+    : event.island ? [...event.island.chests.flat(), ...(event.island.pickups || []).filter(name => !pickedUp.includes(name)), ...Object.keys(event.island.sometimes || {}).filter(canTurnUp), ...(event.island.washedUp ? ["Loose Planks"] : []), ...betterGear()]
     : event.dive ? [...event.dive.loot, event.dive.hidden, event.dive.strange, ...(event.dive.lying || [])].filter(Boolean)
-    : event.outcomes.flatMap(outcome => outcome.finds || []);
+    : event.outcomes.flatMap(outcome => [...(outcome.finds || []), ...[outcome.sure].filter(name => name && canTurnUp(name))]);
   const list = [...new Set(realFinds(items).map(foundName))];
   if (event.outcomes && event.outcomes.some(outcome => outcome.recruit)) list.push("a new crew member");
   return list.length ? `Might ${event.trade ? "sell" : "hold"}: ${list.join(", ")}` : "";
@@ -2402,7 +2419,7 @@ function dangerWord(event) {
 function eventCard(event) {
   const spyglass = levelOf("Spyglass");
   const exact = spyglass >= 3 || hasPower("Hollow Compass");
-  const danger = nuisanceOf(event) ? nuisanceOf(event) : event.trade ? "Swap cargo, square for square" : !spyglass && !exact ? "You need a Spyglass to see the dangers"
+  const danger = nuisanceOf(event) ? nuisanceOf(event) : event.trade ? `Swap cargo. For every ${FREE_SQUARE} squares you offer, 1 more is free` : !spyglass && !exact ? "You need a Spyglass to see the dangers"
     : !exact ? `Danger: ${dangerWord(event)}`
     : event.island ? `Risk ashore: ${shownRisk(event)}% for each hex walked` : event.dive ? `Risk below: ${shownRisk(event)}% for each hex, and worse with depth` : `Chance of damage: ${risk(event)}%`;
   const trouble = levelOf("Lamp") >= 3 && event.outcomes && event.roll !== undefined && pickOutcome(event).damage;
@@ -2783,8 +2800,8 @@ function draw() {
   title(titles[phase] + (phase === "dock" ? "" : `   (${AREAS[area].name}, ${stops} ${stops === 1 ? "stop" : "stops"} made)`), DOCK_X, 32);
 
   if (phase === "trade") {
-    const { cost, paid } = deal();
-    title(`Your offer: ${paid}   Cost: ${cost}`, DOCK_X, DOCK_Y + OFFER_ROW * CELL - 14, paid < cost ? "#ffb09c" : CREAM);
+    const { cost, offered, free, paid } = deal();
+    title(`Your offer: ${offered}${free ? ` + ${free} free = ${paid}` : ""}   Cost: ${cost}`, DOCK_X, DOCK_Y + OFFER_ROW * CELL - 14, paid < cost ? "#ffb09c" : CREAM);
   }
 
   // The sails, then the hull with foam along it.

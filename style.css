@@ -226,7 +226,8 @@ details p { white-space: normal; margin: calc(10 * var(--u)) 0; }
   #choices button { padding: calc(6 * var(--u)) calc(20 * var(--u)) calc(10 * var(--u)); font-size: calc(25 * var(--u)); line-height: 0.95; }
   #choices strong { font-size: calc(35 * var(--u)); line-height: 0.95; }
   #choices button.rest, #choices.three button.rest { font-size: calc(21 * var(--u)); }
-  #choices.three button { font-size: calc(20 * var(--u)); }
+  #choices.three { gap: calc(7 * var(--u)); }
+  #choices.three button { padding: calc(4 * var(--u)) calc(18 * var(--u)) calc(9 * var(--u)); font-size: calc(19.5 * var(--u)); }
   #choices.crew button { font-size: calc(22 * var(--u)); }
   #choices .symbol, #choices.three .symbol { font-size: calc(21 * var(--u)); }
   #tip { width: 46%; font-size: calc(27 * var(--u)); }

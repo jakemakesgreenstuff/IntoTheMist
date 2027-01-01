@@ -285,6 +285,9 @@ const RIVALS = [
   { score: 2712, stops: 17, crew: "Claude: Pip, Quill, Bracken", ending: "Ran out of Water in the mist" },
 ];
 
+// Traders are generous: for every this many squares you offer, one more is free. So with 2, offering 2 squares buys 3.
+const FREE_SQUARE = 2;
+
 // What waits on the dock at the start, by item name.
 const STARTING_CARGO = ["Water", "Water", "Planks", "Rope", "Cannon",
   "Food", "Cannonballs", "Food"];
@@ -319,6 +322,10 @@ const AREAS = [
     text: "Thunder, black water, and hardly anywhere to land. There is no way back." },
 ];
 // Something listed twice is twice as likely. More Planks than this mostly get left behind for lack of room.
+// Traders will take these, but never sell them. BETTER_GEAR is the chance, as a percentage, that a chest on an island also holds a Lamp or a Spyglass, if there is a better one to find in
+// this area than what is aboard.
+const NEVER_SOLD = ["Lamp", "Spyglass"];
+const BETTER_GEAR = 75;
 const BONUS_LOOT = ["Food", "Water", "Food", "Water", "Planks", "Hops"];
 
 // The rows of art/island.png, in order.
@@ -372,6 +379,7 @@ const LURED = { Happy: 0, Content: 20, Unhappy: 70 };
 //   finds:  item names you can pick up
 //   damage: a list of "collision" (breaks a section of the edge)
 //           or "cannonball" (one hole anywhere, even the middle)
+//   sure: with "adrift", something that is always in one of the empty ones, unless it can't turn up (see "notWith")
 //   adrift: the finds float in the water, in CONTAINERS to click on. This is the chance that each one is
 //           there at all, as a percentage. "empties" is how many more containers have nothing in them.
 //   recruit: the chance, as a percentage, that someone from CREW offers to join instead of the finds
@@ -458,7 +466,7 @@ const EVENTS = [
     { chance: 40, text: "The reef bites into the hull.", damage: ["collision"] },
   ] },
   { name: "Drifting Crates", tag: "Lost cargo", symbol: 4, areas: [1], called: "Cargo from the {ship}", text: "Crates bobbing on the swell, with no ship in sight.", outcomes: [
-    { chance: 100, text: "Crates and barrels knock against the hull. Click one to see what's inside.", finds: ["Food", "Rope", "Pump"], adrift: 65, empties: 2 },
+    { chance: 100, text: "Crates and barrels knock against the hull. Click one to see what's inside.", finds: ["Food", "Rope", "Pump"], adrift: 65, sure: "Lockpick", empties: 2 },
   ] },
   { name: "Dark Lighthouse", tag: "Lighthouse", symbol: 5, areas: [1], called: "{name}", text: "A lighthouse. Its light went out years ago. Tonight it turns.",
     names: ["Blind Margaret", "The Cold Candle", "Keeper's Folly", "The Last Wick"],
@@ -486,7 +494,7 @@ const EVENTS = [
   ] },
   { name: "Trade Post", kind: "trader", tag: "Trader", symbol: 10, areas: [1, 2], called: "{name}", text: "A trade post. Lanterns on a jetty, and someone waving you in.",
     names: ["The Rusty Anchor", "Honest Tom's", "Barnacle Bess's", "The Last Lantern"],
-    trade: { oneOf: ["Food", "Water"], always: ["Nails", "Cannonballs", "Lamp", "Pump", "Storage box"] } },
+    trade: { oneOf: ["Food", "Water"], always: ["Nails", "Cannonballs", "Pump", "Storage box"] } },
 
   // ----- The mist -----
   { name: "Fogbound Island", kind: "island", tag: "Foggy island", symbol: 11, areas: [2], called: "{name}", text: "An island wrapped in fog. You can only see the ground around your feet.",
@@ -530,7 +538,7 @@ const EVENTS = [
     names: ["The Unfinished Isle", "Yesterday", "The Island That Blinked", "Elsewhere", "Not Here"],
     island: { risk: 4, rocks: 0.25, sometimes: { Lockpick: 40, "Wicker Basket": 50 }, washedUp: [1, 2], fields: 2, shifts: true, fog: true, ravine: true, chests: [["Food"], ["Water", "Hook"], ["Relic", "Chest"]] } },
   { name: "Ghost Ship", kind: "trader", tag: "Ghost trader", symbol: 21, areas: [3], called: "The ghost of the {ship}", text: "She {fate}. Her crew would still like to trade.",
-    trade: { oneOf: ["Chest", "Spyglass"], always: ["Food", "Water", "Planks", "Lamp", "Cask", "Weapon", "Storage box"], curse: ["hurt", "hole"] } },
+    trade: { oneOf: ["Chest", "Hook"], always: ["Food", "Water", "Planks", "Cask", "Weapon", "Storage box"], curse: ["hurt", "hole"] } },
   { name: "Sirens", tag: "Sirens", symbol: 22, areas: [3], called: "{name}", text: "Singing, from the rocks. Only a happy crew can be trusted not to listen.", lure: true,
     names: ["The Choir", "Three Sisters", "The Sweet Rocks", "Lullaby Point"],
     boost: { needs: ["Relic"], text: "The Relic hums, and drowns out the song." }, outcomes: [

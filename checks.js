@@ -289,7 +289,7 @@ function checkData() {
   check("Every event has outcomes, an island, a dive or a trade, and only one of them", () => noneOf(EVENTS
     .filter(event => [event.outcomes, event.island, event.trade, event.dive].filter(Boolean).length !== 1).map(event => event.name)));
   check("Everything events give, sell or need is a real item", () => noneOf(EVENTS.flatMap(event => unknown([
-    ...(event.outcomes || []).flatMap(o => [...(o.finds || []), ...Object.keys(o.loses || {})]), ...(event.island ? [...event.island.chests.flat(), ...(event.island.hidden || []), ...(event.island.pickups || []), ...Object.keys(event.island.sometimes || {}), ...(event.island.washedUp ? ["Loose Planks"] : [])] : []),
+    ...(event.outcomes || []).flatMap(o => [...(o.finds || []), ...(o.sure ? [o.sure] : []), ...Object.keys(o.loses || {})]), ...(event.island ? [...event.island.chests.flat(), ...(event.island.hidden || []), ...(event.island.pickups || []), ...Object.keys(event.island.sometimes || {}), ...(event.island.washedUp ? ["Loose Planks"] : [])] : []),
     ...(event.dive ? [...event.dive.loot, event.dive.hidden, event.dive.strange, ...(event.dive.lying || [])].filter(Boolean) : []), ...(event.without ? [event.without] : []),
     ...(event.trade ? [...event.trade.oneOf, ...event.trade.always] : []),
     ...(event.boost ? [...event.boost.needs, ...(event.boost.uses ? [event.boost.uses] : [])] : [])], event.name))));
@@ -737,8 +737,24 @@ function checkCrew() {
     }
     return true;
   });
-  check("A Lockpick only lies on islands, more than once, and never while somebody aboard can pick locks", () => {
-    const places = EVENTS.filter(event => JSON.stringify(event).includes("Lockpick")), islands = EVENTS.filter(event => event.island);
+  check("There is always one Lockpick floating among the Drifting Crates, unless somebody aboard can pick locks", () => {
+    const crates = EVENTS.find(event => event.name === "Drifting Crates");
+    for (let i = 0; i < 60; i++) {
+      sailWith();
+      crew.forEach((person, n) => { person.picksLocks = !n && i % 2 > 0; });
+      area = crates.areas[i % crates.areas.length] - 1;
+      if (mightHold(crates).includes("Lockpick") !== !(i % 2)) return "a Spyglass should mention it";
+      const before = pieces.filter(p => p.item.name === "Lockpick").length;
+      visit(crates);
+      if (adrift.length > 7) return "there are too many boxes";
+      if (adrift.filter(box => box.item === "Lockpick").length !== (i % 2 ? 0 : 1)) return i % 2 ? "there should be none with a lockpicker aboard" : "there should be exactly one";
+      [...adrift].forEach(openContainer);
+      if (pieces.filter(p => p.item.name === "Lockpick").length !== before + (i % 2 ? 0 : 1)) return "it should come aboard";
+    }
+    return true;
+  });
+  check("Otherwise a Lockpick only lies on islands, more than once, and never while somebody aboard can pick locks", () => {
+    const places = EVENTS.filter(event => JSON.stringify(event).includes("Lockpick") && event.name !== "Drifting Crates"), islands = EVENTS.filter(event => event.island);
     if (places.join() !== islands.join() || [...CHEST_LOOT, ...BONUS_LOOT, ...CACHE].includes("Lockpick")) return "it should be on every island and nowhere else";
     const lying = () => island.chests.filter(chest => chest.pickup === "Lockpick").length;
     for (const event of islands) {
@@ -1249,7 +1265,8 @@ function checkAreas() {
       sailWith();
       goTo(i);
       visit({ name: "Test island", text: "", island: { risk: 2, rocks: 0, chests: [["Rope"], ["Rope"]] } });
-      if (island.risk !== 2 * times || island.chests[0].items.length !== 1 || island.chests[1].items.length !== 1 + bonus) return "wrong island";
+      const usual = chest => chest.items.filter(name => !NEVER_SOLD.includes(name)).length;     // a Lamp or a Spyglass may be there too
+      if (island.risk !== 2 * times || usual(island.chests[0]) !== 1 || usual(island.chests[1]) !== 1 + bonus) return "wrong island";
     }
     return true;
   });
@@ -1858,6 +1875,62 @@ function checkTrading() {
     unstow(pieces.find(p => p.item.name === "Hook"));
     setSail();
     return refused && phase === "trade";
+  });
+  check("For every two squares offered, one more is free", () => {
+    sailWith();
+    visit(trader);
+    pieces = pieces.filter(p => isHammock(p));
+    const block = (squares, mine) => { const item = { name: "Test", shape: ["#".repeat(squares)] }, piece = { item, shape: item.shape, col: mine ? null : 0, row: mine ? null : 0, dock: [0, 0], box: null, trader: !mine, quality: 0 }; pieces.push(piece); return piece; };
+    for (const [offer, buys] of [[1, 1], [2, 3], [3, 4], [4, 6], [6, 9], [12, 18]]) {
+      const mine = block(offer, true), theirs = block(buys, false);
+      if (deal().paid !== buys || deal().cost !== buys) return `${offer} squares bought ${deal().paid}`;
+      theirs.shape = ["#".repeat(buys + 1)];
+      closeTrade();
+      const needed = Number(message().match(/Add (\d+) more/)?.[1]);
+      if (phase !== "trade" || !(needed > 0)) return `${offer} squares should not buy ${buys + 1}`;
+      mine.shape = ["#".repeat(offer + needed)];
+      if (deal().paid < deal().cost) return "it asked for too little";
+      mine.shape = ["#".repeat(offer + needed - 1)];
+      if (deal().paid >= deal().cost) return "it asked for too much";
+      pieces = pieces.filter(p => isHammock(p));
+    }
+    return true;
+  });
+  check("Chests on islands hold a Lamp or a Spyglass when there is a better one to find, and what the next area needs comes first", () => {
+    const sold = EVENTS.filter(event => event.trade && /"(Lamp|Spyglass)"/.test(JSON.stringify(event.trade)));
+    if (sold.length) return `${sold[0].name} still sells them`;
+    const event = { name: "Test island", text: "", island: { risk: 2, rocks: 0, chests: [["Food"], ["Water"]] } };
+    const found = (at, ...carried) => {
+      const seen = { Lamp: 0, Spyglass: 0 };
+      for (let i = 0; i < 200; i++) {
+        sailWith();
+        for (const [name, from] of carried) { area = from; addCargo(name); stow(pieces[pieces.length - 1]); }
+        area = at;
+        openIsland(event, "");
+        island.chests.forEach(chest => chest.items.forEach(name => { if (name in seen) seen[name]++; }));
+      }
+      return [seen.Lamp / 2, seen.Spyglass / 2];
+    };
+    const near = (number, wanted) => Math.abs(number - wanted) < 15;
+    const [lamp, none] = found(0), [nothing, spyglass] = found(1, ["Lamp", 0]), best = found(0, ["Lamp", 0], ["Spyglass", 0]), deeper = found(2, ["Lamp", 0], ["Spyglass", 0]);
+    if (!near(lamp, BETTER_GEAR) || none) return `calm waters had ${lamp}% Lamps and ${none}% Spyglasses`;
+    if (!near(spyglass, BETTER_GEAR) || nothing) return `the mist had ${nothing}% Lamps and ${spyglass}% Spyglasses`;
+    if (best.join() !== "0,0") return "there should be none when they are no better";
+    return near(deeper[0] + deeper[1], BETTER_GEAR) && deeper.every(Boolean) || `the deep mist had ${deeper.join("% and ")}%`;
+  });
+  check("A Lamp or a Spyglass can be traded away", () => {
+    for (const name of NEVER_SOLD) {
+      sailWith(name, "Water");
+      visit(trader);
+      const mine = pieces.find(p => p.item.name === name), planks = goods("Planks");
+      unstow(mine);
+      if (deal().offered !== squaresIn(mine)) return `a ${name} should count`;
+      planks.shape = ["#"];
+      stow(planks);
+      setSail();
+      if (phase === "trade" || pieces.includes(mine) || planks.trader) return `the trader should take a ${name}`;
+    }
+    return true;
   });
   check("A fair trade swaps the items", () => {
     sailWith("Planks", "Hook");
@@ -2576,7 +2649,7 @@ function exploreWreck(careful) {
 
 function buySupplies() {
   const wanted = pieces.find(p => p.trader && isSupply(p));
-  const spare = pieces.filter(p => !p.trader && !isFixed(p) && !isSupply(p));
+  const spare = pieces.filter(p => !p.trader && !isFixed(p) && !isSupply(p) && !NEVER_SOLD.includes(p.item.name));
   if (wanted) {
     const before = pieces.filter(p => !p.trader).map(p => ({ p, col: p.col, row: p.row, box: p.box, locked: p.locked }));
     while (spare.length && deal().paid < squaresIn(wanted)) unstow(spare.pop());
