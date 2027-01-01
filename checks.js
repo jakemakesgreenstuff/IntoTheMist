@@ -3513,6 +3513,257 @@ function buySupplies() {
   if (phase === "trade") setSail();      // sail on after a warning about supplies
 }
 
+function checkEffects() {
+  section = "Splashes and dust";
+  // What was set off while something happened, as [kind, x, y] with the place on the board.
+  const during = action => {
+    const usual = effects.burst, seen = [];
+    effects.burst = (kind, x, y) => seen.push([kind, ...mouse({ clientX: x, clientY: y }).map(Math.round)]);
+    try { action(); } finally { effects.burst = usual; }
+    return seen;
+  };
+  const at = (x, y, target = canvas) => { const box = canvas.getBoundingClientRect(); return effects.burstAt(target, box.left + x * box.width / BOARD_W, box.top + y * box.height / BOARD_H); };
+  const square = (col, row) => [HOLD_X + (col + 0.5) * CELL, HOLD_Y + (row + 0.5) * CELL], SEA = [300, 510], SKY = [900, 60];
+  const bare = () => cells(hold).find(([c, r]) => !pieceAt(c, r));
+  check("Putting down a Water barrel splashes out of its top, and nothing else does", () => {
+    sailWith("Rope");
+    phase = "stow";
+    const move = name => { const piece = pieces.find(p => p.item.name === name); unstow(piece); const [col, row] = cells(hold).find(([c, r]) => fits(piece, c, r)); return [during(() => dragTo(piece, col, row)), piece]; };
+    const [wet, barrel] = move("Water"), [dry] = move("Rope");
+    if (wet.length !== 1 || wet[0][0] !== "barrel" || dry.length) return `${wet.length} and ${dry.length} splashes`;
+    const [, x, y] = wet[0], [left, top] = position(barrel);
+    return x > left && x < left + 2 * CELL && Math.abs(y - top) < 12;
+  });
+  check("Throwing something over the side makes a splash there, but a Parrot flies off", () => {
+    sailWith("Rope", "Parrot");
+    const over = name => during(() => dragOnto(pieces.find(p => p.item.name === name), [SIDE_X + 120, SIDE_Y + 20]));
+    const [splash, ...more] = over("Rope");
+    if (!splash || more.length || splash[0] !== "overboard" || Math.abs(splash[1] - SIDE_X - 120) > 2 || splash[2] < SIDE_Y) return "no splash";
+    return !over("Parrot").length && !pieces.some(p => ["Rope", "Parrot"].includes(p.item.name));
+  });
+  check("Clicking the sea splashes, and bare deck gives off dust, but cargo, the sky and buttons do nothing", () => {
+    sailWith("Rope");
+    const rope = pieces.find(p => p.item.name === "Rope"), [c, r] = cells(rope.shape)[0], got = [at(...SEA), at(...square(...bare())), at(...square(rope.col + c, rope.row + r)), at(...SKY), at(...SEA, document.getElementById("sail")), at(...SEA, document.body)];
+    return got.join() === "sea,dust,,,,sea" || got.join();
+  });
+  check("A hole or a flooded part of the hold splashes instead", () => {
+    sailWith();
+    const [col, row] = bare();
+    broken = [[col, row]];
+    return at(...square(col, row)) === "sea";
+  });
+  check("A crate on the dock, a quay and land don't splash, but the sea round an island does, and there are bubbles on a dive", () => {
+    loadedDock();
+    pieces.filter(p => p.col === null).forEach(p => { p.dock = [0, 0]; });
+    if (at(DOCK_X + 480, DOCK_Y + 380) !== null) return "the dock";
+    sailWith();
+    visit(EVENTS.find(event => event.port));
+    pieces = pieces.filter(inHold);
+    if (at(DOCK_X + 480, DOCK_Y + 480) !== null) return "the quay";
+    sailWith();
+    visit(EVENTS.find(event => event.island));
+    const [x, y] = hexCentre(island.start);
+    if (at(x, y) !== null || at(4, 570) !== "sea") return "the island";
+    sailWith();
+    visit(EVENTS.find(event => event.dive));
+    return at(5, 300) === "bubbles";
+  });
+  check("They change nothing in the game, and never get in the way of a click", () => {
+    sailWith("Rope");
+    const before = JSON.stringify([phase, score(), cheer, pieces.map(p => [p.item.name, p.col, p.row]), message()]), [x, y] = square(...bare());
+    withoutCapture(() => { pointer("pointerdown", ...SEA); pointer("pointerup", ...SEA); pointer("pointerdown", x, y); pointer("pointerup", x, y); });
+    return before === JSON.stringify([phase, score(), cheer, pieces.map(p => [p.item.name, p.col, p.row]), message()]) && getComputedStyle(document.getElementById("effects")).pointerEvents === "none";
+  });
+  check("They are small", () => {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return true;     // there aren't any
+    return ["barrel", "sea", "dust", "overboard"].every((kind, i) => { const before = effects.busy(); effects.burst(kind, -100, -100); const many = effects.busy() - before; return many > 1 && many <= [6, 6, 5, 15][i]; });
+  });
+}
+
+function checkShine() {
+  section = "Shining coins and logo";
+  const during = action => {
+    const usual = effects.shineItem, seen = [];
+    effects.shineItem = (...args) => seen.push(args);
+    try { action(); } finally { effects.shineItem = usual; }
+    return seen;
+  };
+  const named = name => pieces.find(p => p.item.name === name);
+  const move = name => { const piece = named(name); return during(() => dragTo(piece, ...cells(hold).find(([c, r]) => (c !== piece.col || r !== piece.row) && fits(piece, c, r)))); };
+  check("Every kind of Doubloon flashes where it is put down, and nothing else does", () => {
+    for (const kind of ["Bronze", "Silver", "Gold"]) {
+      sailWith(`${kind} Doubloon`, "Rope");
+      phase = "stow";
+      const seen = move(`${kind} Doubloon`), [x, y] = position(named(`${kind} Doubloon`)), box = canvas.getBoundingClientRect();
+      if (seen.length !== 1) return `${seen.length} flashes for ${kind}`;
+      const [left, top] = mouse({ clientX: seen[0][1], clientY: seen[0][2] });
+      if (Math.abs(left + CELL / 2 - x) > 1 || Math.abs(top + CELL / 2 - y) > 1 || Math.abs(seen[0][3] - 2 * CELL * box.width / BOARD_W) > 1) return "in the wrong place";
+      if (move("Rope").length) return "the Rope flashed";
+    }
+    return true;
+  });
+  check("A Doubloon that is sold or only tapped doesn't flash", () => {
+    sailWith("Gold Doubloon");
+    const coin = named("Gold Doubloon"), [x, y] = position(coin).map(n => n + CELL / 2);
+    if (during(() => withoutCapture(() => { pointer("pointerdown", x, y); pointer("pointerup", x, y); })).length) return "tapped";
+    return !during(() => dragOnto(coin, [SIDE_X + 120, SIDE_Y + 20])).length && !pieces.includes(coin);
+  });
+  check("The light crosses the picture, turns gold bright, and never goes outside it or lights its dark edge", () => {
+    const picture = Object.assign(document.createElement("canvas"), { width: 60, height: 30 }), from = picture.getContext("2d"), pen = document.createElement("canvas").getContext("2d");
+    from.fillStyle = "#0c171d"; from.fillRect(5, 5, 50, 20);
+    from.fillStyle = "#efb935"; from.fillRect(7, 7, 46, 16);
+    pen.canvas.height = 30;
+    const lit = [0, 0.25, 0.5, 0.75, 1].map(part => {
+      effects.light(pen, picture, 1, part);
+      const { data } = pen.getImageData(0, 0, 60, 30), xs = [];
+      for (let i = 0; i < 1800; i++) if (data[i * 4 + 3]) {
+        const x = i % 60, y = Math.floor(i / 60), edge = x < 7 || y < 7 || x > 52 || y > 22;
+        if (x < 5 || y < 5 || x > 54 || y > 24 || (edge ? data[i * 4 + 2] > 50 : data[i * 4 + 2] < 190)) return null;
+        xs.push(x);
+      }
+      return xs.length && xs.reduce((a, b) => a + b) / xs.length;
+    });
+    return lit[0] === 0 && lit[4] === 0 && lit[1] > 0 && lit[1] < lit[2] && lit[2] < lit[3] || lit.join();
+  });
+  check("The flash lies on top without getting in the way, and the next click clears it", () => {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return true;     // there isn't one
+    const picture = Object.assign(document.createElement("canvas"), { width: 20, height: 20 }), on = () => document.querySelectorAll(".coin.shine");
+    effects.shineItem(picture, 0, 0, 20, 20, 1);
+    effects.shineItem(picture, 0, 0, 20, 20, 1);
+    if (on().length !== 1 || getComputedStyle(on()[0]).pointerEvents !== "none") return `${on().length} of them`;
+    sailWith();
+    withoutCapture(() => { pointer("pointerdown", 300, 510); pointer("pointerup", 300, 510); });
+    return on().length === 0;
+  });
+}
+
+function checkTouches() {
+  section = "Little touches";
+  // Everything set off while something happened: [kind, x, y], "glint" for an item or "glow" for a Lamp.
+  const during = action => {
+    const usual = { ...effects }, seen = [], note = kind => (...args) => { const [x, y] = typeof args[0] === "object" ? args.slice(1) : args; seen.push([kind, ...mouse({ clientX: x, clientY: y }), args]); };
+    effects.burst = (kind, x, y) => seen.push([kind, ...mouse({ clientX: x, clientY: y })]);
+    effects.shineItem = note("glint");
+    effects.glowAt = note("glow");
+    try { action(); } finally { Object.assign(effects, usual); }
+    return seen;
+  };
+  const named = name => pieces.find(p => p.item.name === name), kinds = seen => seen.map(([kind]) => kind).join();
+  const over = ([, x, y], piece, slack = 6) => { const [left, top] = position(piece); return x >= left - slack && x <= left + piece.shape[0].length * CELL + slack && y >= top - slack && y <= top + piece.shape.length * CELL + slack; };
+  const clear = (...names) => { sailWith(); pieces = pieces.filter(p => p.item.name === "Hammock"); names.forEach(name => { addCargo(name); const piece = pieces[pieces.length - 1], [col, row] = cells(hold).find(([c, r]) => fits(piece, c, r)); Object.assign(piece, { col, row }); }); };
+  check("The Stove sparks, Grog foams and sacks puff when they are put down", () => {
+    for (const [name, kind] of Object.entries({ Stove: "sparks", Grog: "foam", "Half Pint": "foam", "Food Sack": "flour", "Grain Sack": "flour", Rope: "" })) {
+      clear(name);
+      phase = "stow";
+      const piece = named(name), [col, row] = cells(hold).find(([c, r]) => (c !== piece.col || r !== piece.row) && fits(piece, c, r)), seen = during(() => dragTo(piece, col, row));
+      if (piece.col !== col || kinds(seen) !== kind || kind && !over(seen[0], piece)) return `${name}: ${kinds(seen) || "nothing"}`;
+    }
+    return true;
+  });
+  check("The Stove smokes when it has cooked something, and waits for the boat to be in view", () => {
+    for (const wait of [false, true]) {
+      clear("Stove");
+      const raw = makePiece(ITEMS.find(item => item.raw).name), spot = cells(hold).find(([c, r]) => { Object.assign(raw, { col: c, row: r }); return fits(raw, c, r) && besideStove(raw); });
+      if (!spot) return "no room beside it";
+      pieces.push(raw);
+      const first = during(() => visit(wait ? EVENTS.find(event => event.island) : quietStop)).filter(([kind]) => kind === "smoke");
+      if (!raw.cooked) return "it isn't cooked";
+      const seen = wait ? during(() => { island = null; phase = "stow"; draw(); }).filter(([kind]) => kind === "smoke") : first;
+      if (wait && first.length || seen.length !== 1 || !over(seen[0], named("Stove"))) return `${first.length} then ${seen.length}`;
+    }
+    clear("Stove");
+    return !kinds(during(() => visit(quietStop))).includes("smoke");
+  });
+  check("The Cannon smokes at its mouth when it is fired, and only then", () => {
+    const event = { ...EVENTS.find(e => e.boost && e.boost.needs.includes("Cannon")), threat: false, outcomes: [{ text: "", chance: 100, boosted: 100 }] };
+    clear("Cannon", "Cannonballs");
+    const cannon = named("Cannon"), [x, y] = position(cannon), fired = during(() => visit(event)).filter(([kind]) => kind === "cannon");
+    if (fired.length !== 1 || Math.abs(fired[0][1] - x - 4 * CELL) > 6 || Math.abs(fired[0][2] - y) > 10) return `${fired.length} puffs`;
+    clear("Cannon");
+    return !kinds(during(() => visit(event))).includes("cannon");
+  });
+  check("Brewing foams over the Cask, and so does a finished Grog, and one that is shared", () => {
+    clear("Cask", "Hops", "Water", "Water");
+    phase = "choose";
+    const started = during(brewGrog);
+    if (kinds(started) !== "foam" || !over(started[0], named("Cask"))) return `starting: ${kinds(started)}`;
+    const hops = named("Hops"), ready = during(() => visit(quietStop)).filter(([kind]) => kind === "foam");
+    if (hops.item.name !== "Grog" || ready.length !== 1 || !over(ready[0], hops)) return `ready: ${kinds(ready)}`;
+    phase = "choose";
+    const shared = during(drinkGrog);
+    return kinds(shared) === "foam" && !pieces.includes(hops) || `shared: ${kinds(shared)}`;
+  });
+  check("A repair throws up sawdust from every square that is mended", () => {
+    clear("Planks");
+    const planks = named("Planks"), holes = cells(hold).filter(([c, r]) => !pieceAt(c, r)).slice(-2);
+    broken = holes;
+    const seen = during(() => repair(planks, holes));
+    return kinds(seen) === "sawdust,sawdust" && holes.every(([c, r], i) => Math.floor((seen[i][1] - HOLD_X) / CELL) === c && Math.floor((seen[i][2] - HOLD_Y) / CELL) === r) || `thrown up: ${kinds(seen)}`;
+  });
+  check("A Chest sparkles when it is unlocked", () => {
+    clear("Chest", "Lockpick");
+    const seen = during(() => unlock(named("Chest"), named("Lockpick"))).filter(([kind]) => kind === "sparkle");
+    return seen.length === 1 && overPanel(seen[0][1], seen[0][2]);
+  });
+  check("The Parrot drops one feather each time it squawks", () => {
+    clear("Parrot");
+    squawk = null; nextSquawk = 0;
+    const seen = during(() => { parrotTalk(5000); parrotTalk(5001); parrotTalk(5002); });
+    squawk = null;
+    return kinds(seen) === "feather" && over(seen[0], named("Parrot"), CELL) || `dropped: ${kinds(seen)}`;
+  });
+  check("Relics glint, Crabs bubble, Lamps flicker and holes drip by themselves, but not often", () => {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return true;
+    let now = performance.now() + 1e7;
+    const minutes = (n, ...names) => during(() => { for (let i = 0; i < n * 240; i++) effects.idle(now += 250); }), relic = RELICS[1].name;
+    clear("Rope");
+    if (minutes(5).length) return "with nothing aboard";
+    for (const [name, kind, fewest, most] of [[relic, "glint", 2, 6], ["Crab", "bubbles", 3, 8], ["Lamp", "glow", 4, 11]]) {
+      clear(name);
+      const seen = minutes(5), rate = seen.length / 5;
+      if (seen.some(one => one[0] !== kind) || rate < fewest || rate > most) return `${name}: ${rate} a minute`;
+      if (kind !== "glint" && !over(seen[0], named(name))) return `${name}: in the wrong place`;
+    }
+    const calm = minutes(5).length;
+    area = 4;
+    const night = minutes(5).length;
+    if (night < calm * 1.7) return `${calm} then ${night} at night`;
+    clear();
+    broken = [cells(hold)[9]];
+    const drips = minutes(5);
+    if (drips.some(([kind]) => kind !== "drip") || drips.length < 50 || drips.length > 125) return `${drips.length} drips`;
+    leakAge = { [broken[0]]: floodStops() };
+    return minutes(2).every(([kind]) => kind === "bubbles") || "a flooded hole drips";
+  });
+  check("None of that happens on an island, or once the voyage is over", () => {
+    let now = performance.now() + 5e7;
+    const quiet = () => !during(() => { for (let i = 0; i < 400; i++) effects.idle(now += 250); }).length;
+    clear("Crab", "Lamp");
+    visit(EVENTS.find(event => event.island));
+    if (!quiet()) return "on an island";
+    clear("Crab", "Lamp");
+    phase = "over";
+    return quiet();
+  });
+  check("A clicked card or box of words gives off bits of its own colours, but its buttons don't", () => {
+    sailWith();
+    const box = (html, parent) => { const made = Object.assign(document.createElement("div"), { innerHTML: html }); parent.append(made); return made.firstElementChild; };
+    const list = document.getElementById("choices"), best = document.getElementById("best"), same = (got, look) => got && got.join() === [look.edge, look.line, look.shine].join();
+    visit(quietStop);
+    const card = [...list.children].find(button => !button.matches(".rest, .threat, .area")), rest = list.querySelector(".rest");
+    if (!card || !same(effects.paperAt(card.querySelector("strong")), CARD_LOOKS.stop)) return "a stop";
+    if (rest && !same(effects.paperAt(rest), CARD_LOOKS.blue)) return "the rest card";
+    const row = box("<table><tr><td>1</td></tr></table>", best), button = box("<button>x</button>", best);
+    const right = same(effects.paperAt(row.querySelector("td")), CARD_LOOKS.blue) && effects.paperAt(button) === null && effects.paperAt(canvas) === null;
+    row.parentElement.remove(); button.parentElement.remove();
+    return right || "the leaderboard";
+  });
+  check("They are all small", () => {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return true;
+    return ["paper", "sparks", "smoke", "cannon", "foam", "sawdust", "sparkle", "flour", "feather", "drip"].every(kind => { const before = effects.busy(); effects.burst(kind, -100, -100); const many = effects.busy() - before; return many > 0 && many < 10; });
+  });
+}
+
 function checkCrab() {
   section = "The Crab";
   const crab = () => pieces.filter(p => p.item.name === "Crab"), always = run => withRoll(0, run);
@@ -4010,7 +4261,7 @@ function runChecks() {
   canvas.setPointerCapture = () => {};   // the real one only works for a real mouse
   checkData();
   if (results.some(result => result.problem)) return "The game's rules weren't checked, because the lists need fixing first.";
-  [checkHold, checkDamage, checkCrew, checkAbilities, checkRecruits, checkScore, checkOnline, checkAreas, checkStrangeThings, checkRelics, checkSailing, checkAdrift, checkTrading, checkPorts, checkIslands, checkDives, checkBoxes, checkStorm, checkParrot, checkCrab, checkCampfire, checkCards, checkNight, checkVoyages].forEach(run => run());
+  [checkHold, checkDamage, checkCrew, checkAbilities, checkRecruits, checkScore, checkOnline, checkAreas, checkStrangeThings, checkRelics, checkSailing, checkAdrift, checkTrading, checkPorts, checkIslands, checkDives, checkBoxes, checkStorm, checkParrot, checkCrab, checkEffects, checkShine, checkTouches, checkCampfire, checkCards, checkNight, checkVoyages].forEach(run => run());
   reset();
   return "";
 }

@@ -183,7 +183,7 @@
     const size = Math.max(2, Math.round(innerWidth / 640));
     const view = document.body.dataset.view;
     const edge = board.getBoundingClientRect();
-    const line = edge.top + edge.height * (view === "island" ? 0.02 : view === "dive" ? 0.155 : 0.262);
+    const line = waterline();
     const key = [area, innerWidth, innerHeight, Math.round(line)].join();
     if (key !== painted) {
       painted = key;

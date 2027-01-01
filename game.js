@@ -84,6 +84,7 @@ let gain = null;                       // the points that have just been won, an
 let hintsGiven = [];                   // the hints they have already given on this voyage
 let squawk = null;                     // the Parrot that is squawking, and until when
 let nextSquawk = 0;                    // when it is next due to
+let flourishes = [];                   // little puffs and sparkles waiting until the boat is next in view
 let nextSpeech = 0;                    // when the next speech bubble is due, by the clock of performance.now()
 let cheerNews = [];                    // what has changed that since the last stop, as [why, amount] pairs
 let lessThirsty = 0;                   // how much less Water the next stop needs, if they have drunk Grog since the last one
@@ -98,6 +99,7 @@ let held = null;                       // the item being pressed, which shows it
 
 function reset() {
   drag = held = openBox = null;
+  flourishes = [];
   broken = [];
   leakAge = {};
   pieces = [];
@@ -395,6 +397,7 @@ function repair(piece, section) {
   const before = floodedSquares().length;
   broken = broken.filter(square => !section.includes(square));
   section.forEach(square => { delete leakAge[square]; });
+  section.forEach(([c, r]) => burst("sawdust", HOLD_X + (c + 0.5) * CELL, HOLD_Y + (r + 0.6) * CELL));
   const saver = whoManages("savesPlanks");      // if someone does, none of the Planks are used
   if (!saver) section.forEach(() => { if (piece.shape.length) piece.shape = shrink(piece.shape); });
   if (!piece.shape.length) pieces = pieces.filter(p => p !== piece);
@@ -597,8 +600,10 @@ function feedCrew(resting = false) {
   // Raw food that spent this stop beside the Stove is ready for the next meal.
   const ready = pieces.filter(p => p.item.raw && !p.cooked && !p.trader && besideStove(p));
   ready.forEach(p => { p.cooked = true; });
+  if (ready.length) flourish("smoke", pieces.find(p => p.item.name === "Stove" && onDeck(p) && !p.trader), 0.55);
   const brewed = pieces.filter(p => p.brewing && p.col !== null);
   brewed.forEach(p => { p.item = ITEMS.find(item => item.name === BREWS.find(brew => brew.from === p.item.name).makes); p.brewing = false; });
+  if (brewed.length) flourish("foam", brewed.find(onDeck) || pieces.find(p => p.item.name === "Cask" && onDeck(p)));
   return (cook ? `${cook.name} makes a meal from scraps, so no Food is used. ` : "") +
     (missing.length ? `The crew went short of ${missing.join(" and ")}. ` : "") +
     (wellFed ? "A cooked meal cheers everyone up. " : "") +
@@ -665,6 +670,8 @@ function unlock(chest, lockpick) {
   openBox = chest;
   say(`${lockpick ? "The lock clicks open, and the Lockpick snaps." : `${person.name} picks the lock.`} Inside: ${names(found)}. Drag what you want into the hold before you sail on.`);
   draw();
+  const [x, y] = boxCorner(chest);
+  burst("sparkle", x + chest.item.grid[0] * CELL / 2, y + CELL / 2);
 }
 
 // ---------- OVER THE SIDE ----------
@@ -714,6 +721,7 @@ function brewGrog() {
   if (!brew) return;
   for (let i = 0; i < brew.water; i++) consume("Water");
   hopsToBrew(brew.from).brewing = true;
+  flourish("foam", pieces.find(p => p.item.name === "Cask" && onDeck(p) && !p.trader));
   document.getElementById("choices").shown = null;     // there is less Water now
   say(`The ${brew.from === "Hops" ? "Hops go" : `${brew.from} goes`} into the Cask with ${brew.water} ${brew.water === 1 ? "square" : "squares"} of Water. The ${brew.makes} will be ready by the next stop, or once you have rested.`);
   draw();
@@ -727,6 +735,7 @@ function canDrink() {
 function drinkGrog() {
   const drink = canDrink();
   if (!drink) return;
+  flourish("foam", pieces.find(p => countsAs(p, drink.makes) && inHold(p) && !p.trader));
   useUp(drink.makes);
   cheerUp(drink.makes, drink.cheer);
   lessThirsty = drink.saves;
@@ -835,6 +844,8 @@ function parrotTalk(now = performance.now()) {
   else if (!squawk && !quiet && now > nextSquawk) {
     squawk = { parrot, until: now + 1000 * SQUAWK.stays };
     nextSquawk = squawk.until + 1000 * (SQUAWK.fewest + Math.random() * (SQUAWK.most - SQUAWK.fewest));
+    const [x, y] = position(parrot);
+    if (!drag) burst("feather", x + CELL, y + CELL / 2);
   } else return;
   drawSquawk();
 }
@@ -2180,6 +2191,7 @@ function visit(event) {
   const finds = recruit ? (recruit.noHammock ? [] : ["Hammock"]) : outcome.finds ? [...nameKinds(realFinds(luckOf([...outcome.finds, ...bonusItems()]))), ...(outcome.adrift ? [] : strayCoin())] : [];
   const boost = isBoosted(event) ? event.boost.text + " " : "";
   if (boost && event.boost.uses) useUp(event.boost.uses);
+  if (boost && event.boost.needs.includes("Cannon")) flourish("cannon", pieces.find(p => p.item.name === "Cannon" && onDeck(p) && !p.trader), 1, 0);     // out of its mouth
   const brokenBefore = broken.length;
   const loose = damageHull(damage);
   const taken = outcome.grab ? grabItem() : "";
@@ -3489,6 +3501,7 @@ function drawPicture(number, x, y, size) {
 function draw() {
   if (openBox && (!pieces.includes(openBox) || island || dive || phase === "over")) openBox = null;
   Object.assign(document.body.dataset, { area, phase, view: island ? "island" : dive ? "dive" : "boat" });     // for style.css and scene.js
+  if (!island && !dive) flourishes.splice(0).forEach(args => burst(...args));
   ctx.clearRect(0, 0, BOARD_W, BOARD_H);
   showTip(null);
   drawChoices();
@@ -3593,6 +3606,37 @@ function mouse(e) {
           (e.clientY - box.top) * BOARD_H / box.height];
 }
 
+// Where the top of the sea is in the window, for scene.js and effects.js.
+function waterline() {
+  const box = canvas.getBoundingClientRect();
+  return box.top + box.height * (island ? 0.02 : dive ? 0.155 : 0.262);
+}
+
+// A little splash or puff at a point on the board, if effects.js is there to draw it.
+function burst(kind, x, y) {
+  const box = canvas.getBoundingClientRect();
+  if (window.effects) window.effects.burst(kind, box.left + x * box.width / BOARD_W, box.top + y * box.height / BOARD_H);
+}
+
+// The same from an item on the deck, as soon as the boat is in view. "across" and "down" are how far over it, from 0 to 1.
+// It remembers the place and not the item, which might be used up or knocked loose in a moment.
+function flourish(kind, piece, across = 0.5, down = 0) {
+  if (!piece || !onDeck(piece)) return;
+  const [x, y] = position(piece);
+  flourishes.push([kind, x + across * piece.shape[0].length * CELL, y + down * piece.shape.length * CELL + 4]);
+}
+
+// What comes off some things when they are put down in the hold, and how far down them, from 0 to 1.
+const LANDINGS = { Water: ["barrel", 0], Grog: ["foam", 0], "Half Pint": ["foam", 0], Stove: ["sparks", 0.35], "Food Sack": ["flour", 0.95], "Grain Sack": ["flour", 0.95] };
+
+// A flash of light across an item, if it is there to be seen: a coin that has just been put down, or now and then a faint one on a Relic.
+function glint(piece, faint = false) {
+  if (!window.effects || !pieces.includes(piece) || piece.box && piece.box !== openBox) return;
+  const box = canvas.getBoundingClientRect(), [x, y] = position(piece), look = looksOf(piece), u = box.width / BOARD_W;
+  const picture = ready(sheet) && pictureOf(look, piece.item.shape, piece.shape), [wide, high] = [piece.item.shape[0].length + 1, piece.item.shape.length + 1].map(squares => squares * CELL * u);
+  window.effects.shineItem(picture, box.left + (x - CELL / 2) * u, box.top + (y - CELL / 2) * u, wide, high, look.at[2] * CELL * SHARPNESS / PICTURE, faint);
+}
+
 const TOUCH_SLACK = 10;     // how far a finger can slip during a tap, in points on the screen
 
 // Is this point on one of an item's squares?
@@ -3681,6 +3725,7 @@ canvas.addEventListener("pointerup", () => {
   const [col, row] = target();
   const mend = repairTarget(), chest = lockTarget(), into = boxTarget();
   if (overSide()) {
+    if (piece.item.name !== "Parrot") burst("overboard", drag.x, SIDE_Y + CELL / 2);     // that one flies
     throwOver(piece);
   } else if (chest) {
     unlock(chest, piece);
@@ -3691,6 +3736,8 @@ canvas.addEventListener("pointerup", () => {
     repair(piece, mend);
   } else if (fits(piece, col, row)) {
     piece.col = col; piece.row = row; piece.box = null;
+    const [kind, down] = LANDINGS[piece.item.name] || [];
+    if (kind) burst(kind, HOLD_X + (col + piece.shape[0].length / 2) * CELL, HOLD_Y + (row + down * piece.shape.length) * CELL + 4);
   } else if (phase !== "choose" && piece.col !== null && drag.x > DOCK_X - CELL / 2) {
     unstow(piece);                       // back to the cargo area
   }                                      // anywhere else: it returns to where it was
@@ -3700,6 +3747,7 @@ canvas.addEventListener("pointerup", () => {
   }
   drag = held = null;
   draw();
+  if (piece.item.counts === "Doubloon") glint(piece);
 });
 
 canvas.addEventListener("pointercancel", () => {

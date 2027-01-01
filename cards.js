@@ -143,6 +143,8 @@ const LOGO_SMALL = {
   H: ["##..##", "##..##", "##..##", "######", "##..##", "##..##", "##..##"], E: ["######", "##...#", "##.#..", "####..", "##.#..", "##...#", "######"],
 };
 
+let logoPicture = null;     // the logo as it is now, for effects.js to shine a light across
+
 // Draw the logo with its big letters this many dots high. The little ones are twice the size on the title screen.
 function drawLogo(tall) {
   const grow = tall > 30 ? 2 : 1, gap = Math.round(tall / 9), edge = grow + 1, small = 7 * grow;
@@ -205,6 +207,7 @@ function paintPanel(panel) {
   const [w, h] = [offsetWidth, offsetHeight].map(size => Math.round(size / dot));
   const look = panelLook(panel), small = panel.id === "log" ? w < 200 : h < 64;      // on a phone there is only room for a simple frame
   const canvas = panel.matches("h1") ? drawLogo(document.body.dataset.phase === "crew" ? 40 : 18) : drawCard(w, h, small ? { ...look, frame: "trim" } : look, panel.id || panel.textContent.slice(0, 6));
+  if (panel.matches("h1")) logoPicture = canvas;
   panel.style.backgroundImage = `url(${canvas.toDataURL()})`;
 }
 const panelSizes = new ResizeObserver(changes => changes.forEach(({ target }) => paintPanel(target)));
