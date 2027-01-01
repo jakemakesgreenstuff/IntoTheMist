@@ -6,12 +6,13 @@
   const board = document.getElementById("game");
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  // Colours for calm waters, the mist, the deep mist and the storm. Sky and sea both go from top to bottom.
+  // Colours for calm waters, the mist, the deep mist, the storm and the silent night. Sky and sea both go from top to bottom.
   const LOOKS = [
     { sky: ["#3f87a6", "#86c5c4", "#f6dfa4"], sea: ["#3a9a9c", "#1f6480", "#123c5a"], far: "#4f8f8c", near: "#23566a", cloud: "#fbf1d0", shade: "#cfe0cf", foam: "#d9f2e4", weed: "#154a63" },
     { sky: ["#53676d", "#93a59f", "#c6cbb8"], sea: ["#5b8583", "#355b62", "#1d3843"], far: "#7f9490", near: "#3d5960", cloud: "#d6dacb", shade: "#aab6ab", foam: "#c4d3c8", weed: "#26474f" },
     { sky: ["#120d28", "#35204f", "#84446a"], sea: ["#3a2c60", "#1b1840", "#0a0a20"], far: "#3b2550", near: "#1a1433", cloud: "#6a3f6b", shade: "#4a2c57", foam: "#a583b5", weed: "#120f2e" },
     { sky: ["#0c131d", "#223040", "#506269"], sea: ["#2d4f59", "#17323f", "#08141e"], far: "#2f424b", near: "#0e1c26", cloud: "#2b3946", shade: "#19242f", foam: "#b9cdd0", weed: "#0b1c24" },
+    { sky: ["#03060f", "#0a1834", "#1f4266"], sea: ["#16345a", "#0a1a36", "#040a18"], far: "#0c1c34", near: "#071226", cloud: "#1a3050", shade: "#11223c", foam: "#7fa6cc", weed: "#050d1c" },
   ];
   const DITHER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
   let wide, high, horizon, painted = "", backdrop;
@@ -71,7 +72,8 @@
       for (let row = -r; row <= r; row++) { const half = Math.round(Math.sqrt(r * r - row * row)); box(on, x - half, y + row, half * 2, 1, "#e6cdb4"); box(on, x + half * 0.45, y + row, half * 0.55, 1, "#c7a29d"); }
       [[-9, -8, 6], [3, 4, 8], [-12, 7, 4], [6, -13, 4]].forEach(([a, b, w]) => box(on, x + a * r / 26, y + b * r / 26, w * r / 26, w * r / 34, "#c7a29d"));
     }
-    if (area < 3) {     // there is no land in the storm
+    if (area === 4) nightSky(on);
+    if (area !== 3) {     // there is no land in the storm
       palmIsland(on, wide * 0.03, 2, look);
       palmIsland(on, wide * 0.87, 3, look);
     }
@@ -88,6 +90,30 @@
       const top = 6 + 7 * Math.sin(x / 47) + 5 * Math.sin(x / 19) + chance(x + 9) * 3;
       box(on, x, high - top, 4, top, look.weed);
     }
+  }
+  // A thin moon, a river of stars, and a sea so flat that it all shows twice.
+  function nightSky(on) {
+    const star = (x, y, color, big) => {
+      box(on, x, y, 1, 1, color);
+      if (big) { box(on, x - 1, y, 3, 1, color); box(on, x, y - 1, 1, 3, color); }
+      const under = horizon + (horizon - y) * 0.9;     // its reflection, longer and fainter
+      if (under > horizon + 3 && under < high - 20) { on.globalAlpha = 0.4; box(on, x - 1, under, 3, 1, color); on.globalAlpha = 1; }
+    };
+    for (let i = 0; i < 900; i++) {       // the river of stars, from the bottom left to the top right
+      const along = chance(i + 1000), off = (chance(i + 2000) + chance(i + 3000) + chance(i + 4000) - 1.5) * horizon * 0.42;
+      const y = horizon * (0.95 - along * 1.05) + off;
+      if (y < 0 || y >= horizon - 2) continue;
+      on.globalAlpha = 0.2 + 0.35 * chance(i + 5000);
+      box(on, along * wide, y, 1, 1, ["#8fb0dd", "#b9a6dc", "#e8f0ff"][i % 3]);
+    }
+    on.globalAlpha = 1;
+    for (let i = 0; i < 170; i++) star(Math.round(chance(i) * wide), Math.round(chance(i + 200) * horizon * 0.92), i % 5 ? "#9db8dc" : "#fdfbe8", i % 23 === 0);
+    const x = Math.round(wide * 0.487), y = Math.round(horizon * 0.52), r = Math.max(7, Math.min(17, Math.round(horizon * 0.24)));
+    for (let row = -r; row <= r; row++) {
+      const half = Math.round(Math.sqrt(r * r - row * row)), bite = Math.sqrt(Math.max(0, r * r * 0.86 - (row + r * 0.12) ** 2)) + r * 0.42;      // what is left after a dark circle is taken out of it
+      for (let at = -half; at <= half; at++) if (Math.abs(at - r * 0.42) >= bite - r * 0.42 && at < r * 0.42) box(on, x + at, y + row, 1, 1, row < 0 ? "#fdf8dc" : "#e9e2bf");
+    }
+    for (let down = 2; down < 46; down += 2) box(on, x - 9 + chance(down) * 8, horizon + down, 4 + chance(down + 5) * 9, 1, "#cfd8d0");
   }
   // The path of light under the sun.
   function gradientBelow(on, look) {
@@ -115,6 +141,18 @@
       box(pen, Math.min(x, next), y, Math.abs(next - x) + 2, 3, "#f4f7ff");
       if (i % 5 === 3) box(pen, next + (i % 2 ? 3 : -7), y + 3, 6, 1, "#a9bfe6");
       x = next;
+    }
+    pen.globalAlpha = 1;
+  }
+
+  // Every so often, a star falls.
+  function fallingStar(time) {
+    const every = 17, lasts = 1.3, fall = Math.floor(time / every), age = (time - fall * every) / lasts;
+    if (still || age > 1) return;
+    const x = (0.1 + 0.6 * chance(fall)) * wide, y = (0.05 + 0.3 * chance(fall + 50)) * horizon;
+    for (let k = 0; k < 14; k++) {
+      pen.globalAlpha = (1 - age) * (1 - k / 14);
+      box(pen, x + age * 60 - k * 2, y + age * 24 - k * 0.8, 2, 1, "#fdfbe8");
     }
     pen.globalAlpha = 1;
   }
@@ -162,14 +200,15 @@
       for (let i = 0; i < 11; i++) cloud(pen, drift(5 + i % 3 * 3, chance(i + 3), wide + 120) - 100, horizon * (chance(i + 11) * 0.45 - 0.12), 6 + i % 4, look);
       lightning(time);
       rain(time);
-    } else for (let i = 0; i < 5; i++) cloud(pen, drift(1.2 + i % 3 * 0.7, chance(i + 3), wide + 60) - 50, horizon * (0.08 + chance(i + 11) * 0.5), 2 + i % 2, look);
+    } else if (area === 4) fallingStar(time);
+    else for (let i = 0; i < 5; i++) cloud(pen, drift(1.2 + i % 3 * 0.7, chance(i + 3), wide + 60) - 50, horizon * (0.08 + chance(i + 11) * 0.5), 2 + i % 2, look);
     if (area === 0) {
       for (let i = 0; i < 5; i++) stamp(pen, GULL[Math.floor(time * 2.5 + i * 0.7) % 2], drift(5, 0.2, wide + 80) - 40 + i * 9 - i % 2 * 4, horizon * 0.42 + Math.abs(i - 2) * 5, { w: "#2f4d5c" });
       stamp(pen, BOAT, drift(1.5, 0.75, wide + 40) - 20, horizon - 12, { m: "#5b3a2c", s: "#fff5d8", h: "#5b3a2c" }, 2);
     }
     // Waves along the top of the water.
     for (let x = 0; x < wide; x += 3) {
-      const lift = area === 3 ? 2.6 * Math.sin(x / 13 + time * 2.2) + 2.4 * Math.sin(x / 29 - time * 1.5) : Math.sin(x / 11 + time * 1.4) + Math.sin(x / 23 - time);
+      const lift = area === 3 ? 2.6 * Math.sin(x / 13 + time * 2.2) + 2.4 * Math.sin(x / 29 - time * 1.5) : area === 4 ? 0.6 * Math.sin(x / 31 + time * 0.3) : Math.sin(x / 11 + time * 1.4) + Math.sin(x / 23 - time);
       if (area === 3) box(pen, x, horizon + Math.round(lift) + 1, 3, 7, look.sea[0]);     // water under the crests
       box(pen, x, horizon + Math.round(lift), 3, 1, look.foam);
       if (lift > 1) box(pen, x, horizon + 2, 2, 1, look.foam);
@@ -185,6 +224,14 @@
       if (view !== "dive") for (let i = 0; i < 4; i++) {     // shadows with fins
         const left = i % 2;
         stamp(pen, left ? SHARK.map(row => [...row].reverse().join("")) : SHARK, drift((left ? -1 : 1) * (5 + 2 * i), chance(i + 21), wide + 90) - 50, horizon + (high - horizon) * (0.3 + 0.17 * i) + 3 * Math.sin(time * 0.6 + i), { s: "#0f2632" }, 2 + i % 3);
+      }
+    } else if (area === 4) {     // jellyfish, glowing in the dark water
+      for (let i = 0; i < 9; i++) {
+        const x = drift(0.8 + chance(i), chance(i + 21), wide + 40) - 20, y = horizon + (high - horizon) * (0.28 + 0.6 * chance(i + 31)) + 4 * Math.sin(time * 0.5 + i * 2), size = 1 + i % 3, glow = ["#7fd8e8", "#a99be8", "#8fe8c0"][i % 3];
+        pen.globalAlpha = 0.45 + 0.25 * Math.sin(time * 0.8 + i);
+        stamp(pen, ["..ggg..", ".ggggg.", "ggggggg", "g.g.g.g"], x, y, { g: glow }, size);
+        for (let k = 0; k < 5; k++) for (const leg of [1, 3, 5]) box(pen, x + leg * size + Math.sin(time + k + leg + i) * size * 0.7, y + (4 + k) * size, 1, size, glow);
+        pen.globalAlpha = 1;
       }
     } else {
       // Something in the deep, which opens its eye now and then.

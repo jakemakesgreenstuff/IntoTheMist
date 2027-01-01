@@ -90,7 +90,7 @@ function carry(...names) {
 
 // Set sail with hammocks, one of each supply and the named items. The crew have no favourite item
 // and no abilities that rely on luck, so that every check knows what to expect.
-const noLuck = { savesFood: 0, savesPlanks: 0, findsCache: 0, savesShip: 0 };
+const noLuck = { savesFood: 0, savesPlanks: 0, findsCache: false, savesShip: 0 };
 function sailWith(...names) {
   loadedDock();
   pieces = pieces.filter(isHammock);
@@ -110,6 +110,21 @@ function pointer(type, x, y) {
     clientX: box.left + x * box.width / BOARD_W, clientY: box.top + y * box.height / BOARD_H }));
 }
 
+// Click or drag an item with the real controls. Only real pointers can be captured, so that part is skipped.
+function withoutCapture(action) {
+  const capture = canvas.setPointerCapture;
+  canvas.setPointerCapture = () => {};
+  try { action(); } finally { canvas.setPointerCapture = capture; }
+}
+const tap = piece => withoutCapture(() => { const at = pointOn(piece); pointer("pointerdown", ...at); pointer("pointerup", ...at); });
+const dragOnto = (piece, to) => withoutCapture(() => { pointer("pointerdown", ...pointOn(piece)); pointer("pointermove", ...to); pointer("pointerup", ...to); });
+
+// Do something while every Chest holds one thing.
+function withLoot(name, action) {
+  const usual = chestFinds;
+  chestFinds = () => [name];
+  try { action(); } finally { chestFinds = usual; }
+}
 
 // A point inside the first square of an item.
 function pointOn(piece) {
@@ -192,7 +207,10 @@ function send(person, hex, roll) {
 }
 
 // Keep the voyages played here off your real leaderboard.
+// Doubloons turn up at random, which would upset the checks that count what is found, so they only do in the checks about them.
+const realCoin = loadErrors ? null : strayCoin;
 if (!loadErrors) {
+  strayCoin = () => [];
   saveRuns = () => {};
   runs = [];
 }
@@ -265,7 +283,7 @@ function checkData() {
   check("Items with qualities have no more than one for each area, all with names and colours", () => noneOf(ITEMS.filter(({ qualities }) =>
     qualities && (qualities.length < 2 || qualities.length > AREAS.length || qualities.some(q => !q.name || !q.color || q.text === undefined))).map(item => item.name)));
   check("Starting cargo, supplies and favourites are all real items", () => noneOf([
-    ...unknown(STARTING_CARGO, "STARTING_CARGO"), ...unknown(SUPPLIES, "SUPPLIES"), ...unknown(CHEST_LOOT, "CHEST_LOOT"), ...unknown(CACHE, "CACHE"), ...unknown(FIELDS.flatMap(field => field.gives.flatMap(({ finds }) => finds)), "FIELDS"),
+    ...unknown(STARTING_CARGO, "STARTING_CARGO"), ...unknown(SUPPLIES, "SUPPLIES"), ...unknown(CHEST_LOOT.map(({ name }) => name), "CHEST_LOOT"), ...unknown(CRATES.flatMap(crate => crate.from.map(({ name }) => name)), "CRATES"), ...unknown(CACHE, "CACHE"), ...unknown(FIELDS.flatMap(field => field.gives.flatMap(({ finds }) => finds)), "FIELDS"),
     ...CREW.flatMap(person => unknown([person.likes], person.name))]));
   check("There is some of every supply on the dock", () =>
     noneOf(SUPPLIES.filter(name => !STARTING_CARGO.includes(name)).map(name => `no ${name} in STARTING_CARGO`)));
@@ -289,7 +307,7 @@ function checkData() {
   check("Every event has outcomes, an island, a dive or a trade, and only one of them", () => noneOf(EVENTS
     .filter(event => [event.outcomes, event.island, event.trade, event.dive].filter(Boolean).length !== 1).map(event => event.name)));
   check("Everything events give, sell or need is a real item", () => noneOf(EVENTS.flatMap(event => unknown([
-    ...(event.outcomes || []).flatMap(o => [...(o.finds || []), ...(o.sure ? [o.sure] : []), ...Object.keys(o.loses || {})]), ...(event.island ? [...event.island.chests.flat(), ...(event.island.hidden || []), ...(event.island.pickups || []), ...Object.keys(event.island.sometimes || {}), ...(event.island.washedUp ? ["Loose Planks"] : [])] : []),
+    ...(event.outcomes || []).flatMap(o => [...(o.finds || []), ...(o.sure ? [o.sure] : []), ...Object.keys(o.loses || {})]), ...(event.island ? [...(event.island.hidden || []), ...(event.island.pickups || []), ...Object.keys(event.island.sometimes || {}), ...(event.island.washedUp ? ["Loose Planks"] : [])] : []),
     ...(event.dive ? [...event.dive.loot, event.dive.hidden, event.dive.strange, ...(event.dive.lying || [])].filter(Boolean) : []), ...(event.without ? [event.without] : []),
     ...(event.trade ? [...event.trade.oneOf, ...event.trade.always] : []),
     ...(event.boost ? [...event.boost.needs, ...(event.boost.uses ? [event.boost.uses] : [])] : [])], event.name))));
@@ -306,7 +324,10 @@ function checkData() {
   check("Island settings are sensible", () => noneOf(EVENTS.filter(event => event.island).flatMap(({ name, island: { risk, rocks, chests, ravine } }) => [
     ...(rocks >= 0 && rocks <= 0.4 ? [] : [`${name}: rocks should be from 0 to 0.4, or a map may be impossible to make`]),
     ...(risk >= 0 && risk <= 30 ? [] : [`${name}: risk should be from 0 to 30`]),
-    ...(chests.length >= (ravine ? 2 : 1) ? [] : [`${name}: needs more chests`])])));
+    ...(chests.length >= (ravine ? 2 : 1) ? [] : [`${name}: needs more chests`]),
+    ...chests.filter(spot => !["Chest", "Crate", ...CRATES.map(crate => crate.name)].includes(spot)).map(spot => `${name}: there is no "${spot}"`)])));
+  check("Every island has one or two locked Chests, and crates in the other places, with food in the nearest", () => noneOf(EVENTS.filter(event => event.island).filter(({ island: { chests, hidden = [] } }) =>
+    ![1, 2].includes([...chests, ...hidden].filter(spot => spot === "Chest").length) || chests[0] !== "Food crate" || CRATES.some(crate => !CONTAINERS[crate.look])).map(event => event.name)));
 }
 
 function checkHold() {
@@ -526,7 +547,7 @@ function checkCrew() {
     const picked = island.selected === crew[1] && tiles()[1].getAttribute("aria-pressed") === "true";
     crew[0].hurt = 1;
     draw();
-    return atSea && tiles().length === crew.length && picked && tiles()[0].textContent.includes("Hurt");
+    return atSea && tiles().length === crew.length && picked && tiles()[0].textContent.includes("Needs rest");
   });
   check("A cook saves Food about as often as promised, and half as often when hurt", () => {
     const savedPercent = hurt => {
@@ -717,25 +738,100 @@ function checkCrew() {
     openIsland(place, "");
     return lying().length === 0;
   });
-  check("A Lockpick opens one Chest, but only when nobody can pick the lock", () => {
-    const button = document.getElementById("open"), count = name => pieces.filter(p => p.item.name === name).length;
-    const start = (able, hurt) => { sailWith("Chest", "Lockpick"); crew.forEach(person => { person.picksLocks = false; }); Object.assign(crew[0], { picksLocks: able, hurt }); draw(); };
-    start(true, 0);
-    button.click();
-    if (count("Lockpick") !== 1 || !message().includes("picks the lock")) return "the crew should do it for free if they can";
-    for (const [able, hurt] of [[false, 0], [true, 1]]) {
-      start(able, hurt);
-      if (button.hidden || !button.textContent.includes("Lockpick")) return "there should be a button";
-      const before = offers, others = pieces.length;
-      button.click();
-      if (count("Lockpick") || phase !== "stow" || pieces.length <= others - 2 || !message().includes("snaps")) return "it should be used up, and open the Chest";
-      carry("Chest");
-      draw();
-      if (!button.hidden) return "it should only work once";
-      setSail();
-      if (phase !== "choose" || offers !== before) return "the same places should still be on offer";
+  check("Dragging a Lockpick onto a Chest opens it and uses the Lockpick up", () => {
+    const count = name => pieces.filter(p => p.item.name === name).length;
+    sailWith("Chest", "Lockpick", "Rope");
+    crew.forEach(person => { person.picksLocks = false; });
+    const chest = pieces.find(p => p.item.name === "Chest"), before = offers;
+    tap(chest);
+    if (chest.unlocked || openBox) return "a click alone should not open it";
+    dragOnto(pieces.find(p => p.item.name === "Rope"), pointOn(chest));
+    if (chest.unlocked) return "a Rope should not open it";
+    dragOnto(pieces.find(p => p.item.name === "Lockpick"), pointOn(chest));
+    const inside = pieces.filter(p => p.box === chest);
+    if (!chest.unlocked || count("Lockpick") || !message().includes("snaps")) return "it should open, and the Lockpick should snap";
+    if (openBox !== chest || inside.length < CHEST_ITEMS[0] || inside.length > CHEST_ITEMS[1]) return "it should show what is inside";
+    if (onDeck(chest) || chest.box || inside.some(inHold)) return "it should leave the hold, with everything in it";
+    addCargo("Lockpick");
+    const spare = pieces.find(p => p.item.name === "Lockpick");
+    stow(spare);
+    openBox = null;
+    dragOnto(spare, pointOn(chest));
+    if (count("Lockpick") !== 1 || spare.box !== null) return "a second Lockpick should not be used on it";
+    warned = true;
+    setSail();
+    return phase === "choose" && offers === before && !pieces.includes(chest) && !pieces.some(p => inside.includes(p)) || "the rest should be left behind, and the same places still be on offer";
+  });
+  check("A Chest is only for taking things out of, they fit where it was, and it goes once it is empty", () => {
+    sailWith("Chest", "Rope");
+    crew[0].picksLocks = true;
+    const chest = pieces.find(p => p.item.name === "Chest"), rope = pieces.find(p => p.item.name === "Rope"), [wasCol, wasRow] = [chest.col, chest.row];
+    tap(chest);
+    pieces = pieces.filter(p => p.box !== chest);
+    addCargo("Lamp");
+    const lamp = pieces[pieces.length - 1];
+    putInside(chest, lamp, [0, 0]);
+    if (aboard("Lamp")) return "a Lamp inside should not count as aboard";
+    if (cells(hold).some(([c, r]) => fits(chest, c, r))) return "the Chest could go back in the hold";
+    const [left, top] = boxCorner(chest);
+    dragOnto(rope, [left + 3 * CELL, top + 2 * CELL]);
+    if (rope.box || !message().includes("only come out")) return "a Rope went in";
+    dragOnto(lamp, [left + 4.5 * CELL, top + 0.5 * CELL]);
+    if (lamp.box !== chest || lamp.col !== 4) return "things should move about inside";
+    dragOnto(lamp, [HOLD_X + (wasCol + 0.5) * CELL, HOLD_Y + (wasRow + 0.5) * CELL]);
+    if (lamp.box || lamp.col !== wasCol || lamp.row !== wasRow || !aboard("Lamp")) return "it should go where the Chest was";
+    return !pieces.includes(chest) && openBox === null || "the empty Chest should be gone";
+  });
+  check("Anything found in a Chest fits inside it", () => {
+    for (let i = 0; i < 600; i++) {
+      sailWith("Chest");
+      relicsFound = [];
+      crew[0].picksLocks = true;
+      strayCoin = () => ["Gold Doubloon"];
+      const chest = pieces.find(p => p.item.name === "Chest");
+      try { tap(chest); } finally { strayCoin = () => []; }
+      const taken = pieces.filter(p => p.box === chest).flatMap(p => cells(p.shape).map(([c, r]) => [p.col + c, p.row + r]));
+      if (pieces.some(p => p.box === chest && p.col === null) || repeated(taken.map(String)).length || taken.some(([c, r]) => c < 0 || r < 0 || c >= 6 || r >= 4)) return "something did not fit";
+    }
+    const biggest = [...new Set(CHEST_LOOT.flatMap(({ name }) => KINDS[name] ? KINDS[name].map(item => item.name) : name === "Relic" ? RELICS.map(relic => relic.name) : [name]))];
+    for (const one of biggest) for (const other of biggest) {
+      sailWith("Chest");
+      const chest = pieces.find(p => p.item.name === "Chest");
+      chest.unlocked = true;
+      const all = [one, other, "Gold Doubloon"].map(name => ({ ...makePiece(name), box: chest })).sort((a, b) => cells(b.shape).length - cells(a.shape).length);
+      for (const piece of all) { const spot = roomInside(chest, piece); if (!spot) return `${one} and ${other} don't fit`; pieces.push(piece); putInside(chest, piece, spot); }
     }
     return true;
+  });
+  check("Things can be thrown overboard, but not Hammocks, trader's goods, or anything on the dock", () => {
+    const side = [SIDE_X + 3 * CELL, SIDE_Y + CELL / 2], named = name => pieces.find(p => p.item.name === name);
+    sailWith("Rope", "Food Sack", "Chest");
+    const before = score(), choices = offers, rope = named("Rope"), sack = named("Food Sack");
+    addCargo("Cheese");
+    const cheese = named("Cheese");
+    putInside(sack, cheese, [0, 0]);
+    dragOnto(rope, [SIDE_X + 3 * CELL, SIDE_Y - 20]);
+    if (!pieces.includes(rope)) return "it should have to reach the strip";
+    dragOnto(rope, side);
+    if (pieces.includes(rope) || score() !== before || !message().includes("Rope") || phase !== "choose" || offers !== choices) return "the Rope should go, for no points";
+    dragOnto(sack, side);
+    if (pieces.includes(sack) || pieces.includes(cheese) || !message().includes("everything in it")) return "a box should take what is in it";
+    const bed = named("Hammock");
+    bed.locked = false;
+    dragOnto(bed, side);
+    if (!pieces.includes(bed)) return "a Hammock went overboard";
+    visit(EVENTS.find(event => event.name === "Trade Post"));
+    const theirs = pieces.find(p => p.trader);
+    dragOnto(theirs, side);
+    if (!pieces.includes(theirs)) return "the trader's goods went overboard";
+    dragOnto(named("Chest"), side);
+    if (pieces.some(p => p.item.name === "Chest" && !p.trader)) return "your own things can go while trading";
+    reset();
+    crew = CREW.slice(0, 3);
+    startLoading();
+    const loose = pieces.find(p => p.item.name !== "Hammock");
+    dragOnto(loose, side);
+    return pieces.includes(loose) || "nothing should go before you set sail";
   });
   check("There is always one Lockpick floating among the Drifting Crates, unless somebody aboard can pick locks", () => {
     const crates = EVENTS.find(event => event.name === "Drifting Crates");
@@ -755,7 +851,7 @@ function checkCrew() {
   });
   check("Otherwise a Lockpick only lies on islands, more than once, and never while somebody aboard can pick locks", () => {
     const places = EVENTS.filter(event => JSON.stringify(event).includes("Lockpick") && event.name !== "Drifting Crates"), islands = EVENTS.filter(event => event.island);
-    if (places.join() !== islands.join() || [...CHEST_LOOT, ...BONUS_LOOT, ...CACHE].includes("Lockpick")) return "it should be on every island and nowhere else";
+    if (places.join() !== islands.join() || JSON.stringify([CHEST_LOOT, BONUS_LOOT, CACHE]).includes("Lockpick")) return "it should be on every island and nowhere else";
     const lying = () => island.chests.filter(chest => chest.pickup === "Lockpick").length;
     for (const event of islands) {
       let seen = 0;
@@ -763,7 +859,7 @@ function checkCrew() {
         if (!(i % 40)) sailWith();
         crew.forEach((person, n) => { person.picksLocks = !n && i % 2 > 0; person.hurt = 1; });
         openIsland(event, "");
-        if (i % 2 && lying()) return "there should be none with a lockpicker aboard, even a hurt one";
+        if (i % 2 && island.chests.some(chest => chest.items.includes("Lockpick"))) return "there should be none with a lockpicker aboard, even a hurt one";
         seen += lying();
       }
       if (Math.abs(seen / 0.6 - event.island.sometimes.Lockpick) > 22) return `${event.name} had ${seen} in 60 visits`;
@@ -772,22 +868,21 @@ function checkCrew() {
     }
     return true;
   });
-  check("A healthy lockpicker can open a Chest, and nobody else can", () => {
-    sailWith("Chest");
+  check("A healthy lockpicker opens a Chest for free with a click, and nobody else can", () => {
+    sailWith("Chest", "Lockpick");
+    const chest = pieces.find(p => p.item.name === "Chest"), pick = pieces.find(p => p.item.name === "Lockpick"), before = offers;
     crew.forEach(person => { person.picksLocks = false; });
-    const nobody = lockpicker() === null && chestHint().includes("Nobody") && document.getElementById("open").hidden;
+    if (lockpicker() || !chestHint().includes("Drag your Lockpick")) return "it should say to use the Lockpick";
+    pieces = pieces.filter(p => p !== pick);
+    if (!chestHint().includes("Nobody")) return "it should say that nobody can";
+    pieces.push(pick);
     crew[0].picksLocks = true;
     crew[0].hurt = 1;
-    const hurt = lockpicker() === null && chestHint().includes("rest");
+    tap(chest);
+    if (chest.unlocked) return "they can't while they are hurt";
     crew[0].hurt = 0;
-    const before = offers;
-    draw();
-    press("open");
-    const loose = pieces.filter(p => p.col === null).length;
-    const opened = phase === "stow" && !pieces.some(p => p.item.name === "Chest") && loose >= CHEST_ITEMS[0] && loose <= CHEST_ITEMS[1];
-    warned = true;
-    setSail();
-    return nobody && hurt && opened && phase === "choose" && offers === before;
+    tap(chest);
+    return chest.unlocked && pieces.includes(pick) && message().includes("picks the lock") && !onDeck(chest) && keptOffers === before;
   });
   check("The run ends after too many stops without a supply", () => {
     for (const name of SUPPLIES) {
@@ -823,7 +918,102 @@ function checkCrew() {
     };
     const got = [change("nothing", 0), change("Planks", 0), change("nothing", 1), change("Planks", 1)];
     const want = [0, CHEER.liked, CHEER.hurt, CHEER.liked + CHEER.hurt].map(each => CHEER.atSea + CREW_SIZE * each);
-    return got.join() === want.join() && got.every(n => Math.abs(n) <= 5) || got.join();
+    return got.join() === want.join() && got.every(n => Math.abs(n) <= 8) || got.join();
+  });
+  check("The crew get seasick after too long without an island, and only land or Grog cures it", () => {
+    const quietIsland = EVENTS.find(event => event.name === "Quiet Island"), sick = () => cheerNews.some(([why, amount]) => why === "Seasickness" && amount === CHEER.seasick);
+    const sail = count => { for (let i = 0; i < count; i++) { SUPPLIES.forEach(name => { missed[name] = 0; }); cheer = 50; visit(quietStop); } };
+    sailWith("Grog");
+    sail(LAND_STOPS);
+    if (sick() || isSeasick()) return "they were seasick too soon";
+    sail(1);
+    if (!sick() || !message().includes("seasick")) return "they should be seasick, and it should say so";
+    sail(1);
+    if (!sick() || message().includes("seasick")) return "it should go on, but only be mentioned once";
+    phase = "choose";
+    rest();
+    if (!isSeasick()) return "a rest at anchor is not land";
+    draw();
+    drinkGrog();
+    sail(LAND_STOPS);
+    if (sick()) return "Grog should settle their stomachs for a while";
+    sail(1);
+    if (!sick()) return "it should come back";
+    visit(quietIsland);
+    if (sick() || isSeasick()) return "an island should cure it";
+    reset();
+    return atSea === 0;
+  });
+  check("The crew say what is wrong, and never the same thing twice in a row", () => {
+    const bubble = document.getElementById("bubble"), listOf = text => Object.keys(SPEECH).find(name => SPEECH[name].includes(text));
+    const heard = setUp => {
+      sailWith("Food", "Water");
+      SUPPLIES.forEach(name => { while (supply(name) < neededOf(name)) { addCargo(name); stow(pieces[pieces.length - 1]); } });
+      crew.forEach(person => { person.hurt = 0; });
+      setUp();
+      hintsGiven = HINTS.map(({ text }) => text);     // only complaints and small talk for now
+      const lists = new Set();
+      for (let i = 0; i < 80; i++) { const before = lastSaid; speakUp(); if (speech.text === before && SPEECH[listOf(before)].length > 1) return "a repeat"; lists.add(listOf(speech.text)); }
+      return [...lists].sort().join();
+    };
+    const cases = [["quiet", () => {}], ["happy,quiet", () => { cheer = 90; }], ["hungry", () => { missed.Food = 1; }], ["thirsty", () => { missed.Water = 1; }], ["seasick", () => { atSea = LAND_STOPS + 1; }],
+      ["grog,seasick", () => { atSea = LAND_STOPS + 1; carry("Grog"); }], ["leaking", () => { broken = [[0, 1]]; }], ["unhappy", () => { cheer = 5; }], ["hurt", () => { crew[1].hurt = 1; }]];
+    for (const [want, setUp] of cases) { const got = heard(setUp); if (got !== want) return `it was ${got}, not ${want}`; }
+    for (let i = 0; i < 20; i++) { speakUp(); if (speech.person !== crew[1]) return "only the one who is hurt should mention it"; }
+    speech = null;
+    nextSpeech = 0;
+    draw();
+    chatter(1000);
+    if (bubble.hidden || bubble.textContent !== speech.text || getComputedStyle(bubble).pointerEvents !== "none") return "the bubble should show, and not get in the way";
+    chatter(1000 + 1000 * SPEECH_SECONDS.stays + 1);
+    if (!bubble.hidden || speech) return "it should go away again";
+    chatter(1000 + 1000 * (SPEECH_SECONDS.stays + SPEECH_SECONDS.fewest) - 1);
+    if (speech) return "there should be some quiet in between";
+    chatter(2000 + 1000 * (SPEECH_SECONDS.stays + SPEECH_SECONDS.most));
+    if (!speech) return "somebody should speak again";
+    endVoyage("Sank");
+    draw();
+    chatter(1e9);
+    chatter(2e9);
+    nextSpeech = 0;
+    return bubble.hidden && !speech || "nobody should speak once the voyage is over";
+  });
+  check("The crew speak up soon about a new problem, but not at every stop about an old one", () => {
+    const waits = setUp => {
+      sailWith();
+      crew.forEach(person => { person.hurt = 0; });
+      cheer = 60;
+      SUPPLIES.forEach(name => { while (pieces.some(p => countsAs(p, name))) pieces.splice(pieces.findIndex(p => countsAs(p, name)), 1); missed[name] = 1; });      // hungry and thirsty all along
+      setUp();
+      nextSpeech = 1e9;
+      visit(quietStop);
+      return nextSpeech === 1e9;
+    };
+    if (!waits(() => { atSea = 0; })) return "they should not go on about an old problem";
+    return !waits(() => { atSea = LAND_STOPS; }) || "they should mention being seasick";
+  });
+  check("Everyone has a face of their own on their tile", () => {
+    if (repeated(CREW.map(person => person.face)).length || CREW.some(person => !(person.face >= 0 && person.face < 6))) return "two share one, or it is not on the sheet";
+    sailWith();
+    draw();
+    return crew.every((person, i) => document.querySelectorAll("#party .face")[i].style.getPropertyValue("--face") === String(person.face));
+  });
+  check("Everything the crew can say is short enough for a speech bubble", () => noneOf([...Object.values(SPEECH).flat(), ...HINTS.map(({ text }) => text)].filter(line => line.length > 52)));
+  check("The crew drop hints about what is on offer or aboard, each one once, and only when they are true", () => {
+    const odd = HINTS.filter(({ offer, carry, turnsUp }) => offer && !EVENTS.some(event => event.name === offer) || carry && !ITEMS.some(item => [item.name, item.counts].includes(carry)) || turnsUp && !ITEMS.some(item => item.name === turnsUp));
+    if (odd.length) return odd.map(({ text }) => text).join();
+    sailWith("Chest");
+    crew.forEach(person => { person.picksLocks = false; });
+    offers = ["Trade Post", "Sirens"].map(name => EVENTS.find(event => event.name === name));
+    const now = () => hintsNow().map(({ offer, carry }) => offer || carry || "any").sort().join();
+    if (now() !== "Chest,Sirens,Trade Post,Trade Post") return `they thought of ${now()}`;
+    crew[0].picksLocks = true;
+    if (now() !== "Sirens,Trade Post,Trade Post") return "nobody needs a Lockpick when someone can pick locks";
+    phase = "stow";
+    if (new Set(now().split(",")).size !== 1 || !now().startsWith("any")) return "the rest of the time they should be general";
+    const heard = [];
+    for (let i = 0; i < 400; i++) { speakUp(); if (HINTS.some(({ text }) => text === speech.text)) heard.push(speech.text); }
+    return !repeated(heard).length && heard.length === HINTS.filter(({ offer, carry, turnsUp }) => !offer && !carry && !turnsUp).length || `they gave ${heard.length} hints`;
   });
   check("The happiness bar goes from worst to best, and each part follows on from the one before", () => {
     const names = CHEER_LEVELS.map(level => level.name);
@@ -942,22 +1132,20 @@ function checkAbilities() {
     const healthy = keptPercent(0), hurt = keptPercent(1);
     return (Math.abs(healthy - 15) < 3 && hurt === 0) || `kept ${healthy}% healthy and ${hurt}% hurt`;
   });
-  check("A lookout spots caches about as often as promised, but never while hurt", () => {
-    const place = { name: "Test island", text: "", island: { risk: 2, rocks: 0, chests: [[SUPPLIES[0]]] } };
-    const foundPercent = hurt => {
+  check("There is a cache on every island with Wren aboard, even hurt, and never without", () => {
+    const wren = CREW.filter(person => person.findsCache);
+    if (wren.map(person => person.name).join() !== "Wren") return "only Wren should find them";
+    for (const event of EVENTS.filter(e => e.island)) for (const [aboard, hurt] of [[true, 0], [true, 1], [false, 0]]) {
       landWith();
-      Object.assign(crew[0], { findsCache: 35, hurt });
-      let found = 0;
-      for (let i = 0; i < 1500; i++) {
-        openIsland(place, "");
-        const caches = island.chests.filter(chest => chest.cache).length;
-        if (message().includes("cache") !== (caches === 1)) return "the message was wrong";
-        found += caches;
+      Object.assign(crew[0], { findsCache: aboard, hurt });
+      for (let i = 0; i < 30; i++) {
+        openIsland(event, "");
+        const caches = island.chests.filter(chest => chest.cache);
+        if (caches.length !== (aboard ? 1 : 0) || message().includes("cache") !== aboard) return `${event.name} had ${caches.length}`;
+        if (aboard && !findRoute(island.land, island.start, caches[0].hex, {})) return `nobody can reach the one on ${event.name}`;
       }
-      return found / 15;
-    };
-    const healthy = foundPercent(0), hurt = foundPercent(1);
-    return (Math.abs(healthy - 35) < 5 && hurt === 0) || `found ${healthy}% healthy and ${hurt}% hurt`;
+    }
+    return true;
   });
   check("Everything in a cache is brought back to the boat", () => {
     landWith();
@@ -1185,7 +1373,7 @@ function checkAreas() {
   section = "Areas";
   const gate = () => { draw(); return document.querySelector("#choices button.area"); };
   const goTo = number => { area = number; areaStops = 0; };
-  AREAS.slice(1).forEach((next, i) => check(`The way into ${next.name.toLowerCase()} appears on time, and is locked until you have what it needs`, () => {
+  AREAS.slice(1).filter(next => !next.clears).forEach((next, i) => check(`The way into ${next.name.toLowerCase()} appears on time, and is locked until you have what it needs`, () => {
     for (let have = 0; have <= next.needs.length; have++) {
       sailWith(...next.needs.slice(0, have));
       goTo(i);
@@ -1201,7 +1389,7 @@ function checkAreas() {
     }
     return true;
   }));
-  check("There is nowhere to go after the last area, and a new voyage starts in the first", () => {
+  check("There is no button to leave the last area, and a new voyage starts in the first", () => {
     sailWith();
     goTo(AREAS.length - 1);
     areaStops = 50;
@@ -1213,10 +1401,11 @@ function checkAreas() {
     sailWith("Chest");
     areaStops = AREAS[1].after;
     crew[0].picksLocks = true;
-    const locked = gate().disabled;
-    openChest();
-    pieces = pieces.filter(p => p.col !== null);
-    carry("Lamp");
+    const locked = gate().disabled, chest = pieces.find(p => p.item.name === "Chest");
+    withLoot("Lamp", () => tap(chest));
+    const found = pieces.find(p => p.box === chest);
+    unstow(found);     // out of the Chest first
+    stow(found);
     warned = true;
     setSail();
     return locked && phase === "choose" && !gate().disabled;
@@ -1243,9 +1432,11 @@ function checkAreas() {
     crew[0].picksLocks = true;
     draw();
     const hidden = cardNotes().every(note => note.includes("You need a Spyglass"));
-    openChest();
-    pieces = pieces.filter(p => p.col !== null);
-    carry("Spyglass");
+    const chest = pieces.find(p => p.item.name === "Chest");
+    withLoot("Spyglass", () => tap(chest));
+    const found = pieces.find(p => p.box === chest);
+    unstow(found);     // out of the Chest first
+    stow(found);
     warned = true;
     setSail();
     return hidden && cardNotes().every(note => note.includes("Danger: "));
@@ -1390,11 +1581,13 @@ function checkStrangeThings() {
       sailWith();
       area = kind.areas[0] - 1;
       for (let n = 0; n < 500 && !(threat && threat.name === kind.name); n++) { threat = null; threatsFrom = areaThreats = 0; nextLeg(); }
+      twin = null;     // pairs have a check of their own
       const waiting = threat, slot = offers.indexOf(waiting), others = new Set();
       if (slot < 0) return `${kind.name} never turned up`;
       draw();
       if (!document.querySelectorAll("#choices button")[slot].className.includes("threat")) return "it should be red";
       for (let n = 0; n < 40; n++) {
+        areaStops = 0;     // or the area would change by itself
         SUPPLIES.forEach(name => { missed[name] = 0; }); cheer = CHEER.start;
         visit(quietStop);
         if (offers[slot] !== waiting || offers.filter(event => event.threat).length !== 1) return `${kind.name} went away, or another one joined it`;
@@ -1430,13 +1623,13 @@ function checkStrangeThings() {
         for (stops = 1; stops <= 15; stops++) {
           if (stops === 7) shown += areaThreats;     // about as long as most voyages spend in one area
           nextLeg();
-          if (threat) { threat = null; threatsFrom = stops + 1 + THREAT_REST; }     // faced straight away
+          if (threat) { threat = twin = null; threatsFrom = stops + 1 + (AREAS[i].rest ?? THREAT_REST); }     // faced straight away
         }
         most = Math.max(most, areaThreats);
       }
       return { average: shown / 300, most };
     });
-    return counts.every(({ average, most }, i) => average > 0.8 && average < 2 && most <= THREAT_MAX || AREAS[i].threats && average > 1 && average < 2.5 && most <= AREAS[i].threats) || counts.map(({ average }) => average.toFixed(1)).join(", ");
+    return counts.every(({ average, most }, i) => average > 0.8 && average < 2 && most <= THREAT_MAX || AREAS[i].reds && average > 2.2 && average < 4.5 || AREAS[i].threats && average > 1 && average < 2.5 && most <= AREAS[i].threats) || counts.map(({ average }) => average.toFixed(1)).join(", ");
   });
   check("Mild red stops cost exactly what their card says, and never end a voyage", () => {
     const mild = EVENTS.filter(event => nuisanceOf(event)), realThreat = sufferThreat;
@@ -1896,27 +2089,72 @@ function checkTrading() {
     }
     return true;
   });
-  check("Chests on islands hold a Lamp or a Spyglass when there is a better one to find, and what the next area needs comes first", () => {
+  check("Crates on islands open on the spot and look like what is in them, and Chests are carried back locked", () => {
+    const seen = {};
+    for (const event of EVENTS.filter(e => e.island)) for (let i = 0; i < 60; i++) {
+      if (!(i % 20)) sailWith();
+      crew.forEach(person => { person.picksLocks = false; });
+      area = event.areas[0] - 1;
+      openIsland(event, "");
+      const places = island.chests.slice(0, event.island.chests.length);
+      for (const [n, spot] of places.entries()) {
+        if (isChest(spot) !== (event.island.chests[n] === "Chest")) return `${event.name} has a Chest in the wrong place`;
+        if (isChest(spot)) continue;
+        const crate = CRATES.find(({ look }) => look === spot.look), most = crate.holds + AREAS[area].bonus;
+        if (!crate || spot.items.length < crate.holds || spot.items.length > most) return `${event.name} has an odd crate`;
+        if (!spot.items.slice(0, crate.holds).every(name => crate.from.some(one => one.name === name || KINDS[one.name]?.some(kind => kind.name === name)))) return `a ${crate.name} held ${spot.items}`;
+        if (!n && crate.name !== "Food crate") return "the nearest should be food";
+        seen[crate.name] = (seen[crate.name] || 0) + 1;
+      }
+    }
+    if (Object.keys(seen).length !== CRATES.length) return `there were only ${Object.keys(seen)}`;
+    sailWith("Lockpick");
+    crew.forEach(person => { person.picksLocks = false; });
+    visit({ name: "Test island", text: "", island: { risk: 0, rocks: 0, chests: ["Chest"] } });
+    island.route = routeTo(island.chests[0].hex);
+    withRoll(0.999, sendCrew);
+    leaveIsland();
+    const chest = pieces.find(p => p.item.name === "Chest");
+    if (phase !== "stow" || !chest || chest.unlocked || !message().includes("Drag a Lockpick")) return "the Chest should come back locked";
+    unlock(chest, pieces.find(p => p.item.name === "Lockpick"));
+    return chest.unlocked && pieces.some(p => p.box === chest);
+  });
+  check("Chests mostly hold ordinary things, rarely the best ones, and never anything from a crate", () => {
+    const seen = {}, open = count => { for (let i = 0; i < count; i++) chestFinds().forEach((name, n, all) => { if (all.indexOf(name) !== n) throw new Error(`two lots of ${name}`); seen[name] = (seen[name] || 0) + 1; }); };
+    sailWith("Lamp");
+    relicsFound = [];
+    area = 0;
+    open(3000);
+    const wrong = Object.keys(seen).filter(name => !CHEST_LOOT.some(one => one.name === name));
+    if (wrong.length) return `there was ${wrong}`;
+    if (Object.keys(seen).length !== CHEST_LOOT.length) return "something was never there";
+    const order = ["Rope", "Hook", "Spyglass", "Pump", "Flintlock"].map(name => seen[name]);
+    if (order.some((n, i) => i && n >= order[i - 1]) || seen.Rope < 5 * seen.Harpoon) return `they came out as ${order}`;
+    const usual = seen.Relic;
+    seen.Relic = 0;
+    cheer = 95;
+    open(3000);
+    if (seen.Relic < 1.4 * usual) return "a happy crew should find more Relics";
+    relicsFound = RELICS.map(relic => relic.name);
+    seen.Relic = 0;
+    open(500);
+    return !seen.Relic || "there are no Relics left to find";
+  });
+  check("A Chest often holds what the next area needs, if there is none aboard", () => {
     const sold = EVENTS.filter(event => event.trade && /"(Lamp|Spyglass)"/.test(JSON.stringify(event.trade)));
     if (sold.length) return `${sold[0].name} still sells them`;
-    const event = { name: "Test island", text: "", island: { risk: 2, rocks: 0, chests: [["Food"], ["Water"]] } };
-    const found = (at, ...carried) => {
-      const seen = { Lamp: 0, Spyglass: 0 };
-      for (let i = 0; i < 200; i++) {
-        sailWith();
-        for (const [name, from] of carried) { area = from; addCargo(name); stow(pieces[pieces.length - 1]); }
-        area = at;
-        openIsland(event, "");
-        island.chests.forEach(chest => chest.items.forEach(name => { if (name in seen) seen[name]++; }));
-      }
-      return [seen.Lamp / 2, seen.Spyglass / 2];
-    };
-    const near = (number, wanted) => Math.abs(number - wanted) < 15;
-    const [lamp, none] = found(0), [nothing, spyglass] = found(1, ["Lamp", 0]), best = found(0, ["Lamp", 0], ["Spyglass", 0]), deeper = found(2, ["Lamp", 0], ["Spyglass", 0]);
-    if (!near(lamp, BETTER_GEAR) || none) return `calm waters had ${lamp}% Lamps and ${none}% Spyglasses`;
-    if (!near(spyglass, BETTER_GEAR) || nothing) return `the mist had ${nothing}% Lamps and ${spyglass}% Spyglasses`;
-    if (best.join() !== "0,0") return "there should be none when they are no better";
-    return near(deeper[0] + deeper[1], BETTER_GEAR) && deeper.every(Boolean) || `the deep mist had ${deeper.join("% and ")}%`;
+    const often = (at, name, ...carried) => { sailWith(...carried); area = at; return Array.from({ length: 1000 }, chestFinds).filter(list => list.includes(name)).length / 10; };
+    const lamp = often(0, "Lamp"), glass = often(1, "Spyglass", "Lamp"), spare = often(0, "Lamp", "Lamp");
+    return lamp > GEAR_HELP - 5 && glass > GEAR_HELP - 5 && spare < 35 || `${lamp}% and ${glass}%, or ${spare}% with one aboard`;
+  });
+  check("Now and again a barrel of Water lies out in the open on an island", () => {
+    let seen = 0;
+    for (const event of EVENTS.filter(e => e.island)) for (let i = 0; i < 80; i++) {
+      if (!(i % 40)) sailWith();
+      openIsland(event, "");
+      seen += island.chests.filter(chest => chest.pickup === "Water").length;
+    }
+    return seen > 40 && seen < 130 || `${seen} in 400 visits`;
   });
   check("A Lamp or a Spyglass can be traded away", () => {
     for (const name of NEVER_SOLD) {
@@ -1931,6 +2169,99 @@ function checkTrading() {
       if (phase === "trade" || pieces.includes(mine) || planks.trader) return `the trader should take a ${name}`;
     }
     return true;
+  });
+  check("Doubloons are one square each, and bronze, silver and gold are worth 100, 300 and 500", () => {
+    const coins = ITEMS.filter(item => item.counts === "Doubloon");
+    return coins.map(item => `${item.name} ${item.points} ${item.shape}`).join() === "Bronze Doubloon 100 #,Silver Doubloon 300 #,Gold Doubloon 500 #" && coins.every(item => item.text.includes(`${item.points} points`))
+      && noneOf(AREAS.filter(place => place.coins.reduce((a, b) => a + b) !== 100 || place.coins.length !== 3).map(place => place.name));
+  });
+  check("Dropping a Doubloon over the side sells it, for points that the distance doesn't multiply", () => {
+    const coin = name => pieces.find(p => p.item.name === name), side = [SIDE_X + 3 * CELL, SIDE_Y + CELL / 2];
+    sailWith("Bronze Doubloon", "Silver Doubloon", "Gold Doubloon");
+    stops = 5; distance = 2; area = 3;
+    const before = score();
+    dragOnto(coin("Gold Doubloon"), side);
+    if (coin("Gold Doubloon") || score() !== before + 500 || !message().includes("+500 points")) return "a gold one should be worth 500";
+    visit(trader);
+    const now = score();
+    dragOnto(coin("Bronze Doubloon"), side);
+    if (coin("Bronze Doubloon") || score() !== now + 100 || phase !== "trade") return "they should sell while trading too";
+    endVoyage("Sank");
+    draw();
+    return document.getElementById("result").textContent.includes("Doubloons sold+600") && thisRun.score === score() || "the final score should show them";
+  });
+  check("When the score goes up, a box says by how much for a few seconds", () => {
+    const box = document.getElementById("gain"), line = document.getElementById("score");
+    sailWith("Gold Doubloon", "Rope");
+    draw();
+    points.sold += 70;
+    draw();
+    if (box.hidden || box.textContent !== "+70 points") return `after winning 70 it says ${box.textContent}`;
+    showGain(1e9);
+    if (!box.hidden) return "it should go away after a while";
+    points.sold -= 20;
+    draw();
+    if (!box.hidden) return "losing points is not announced";
+    const before = score();
+    throwOver(pieces.find(p => p.item.name === "Rope"));
+    draw();
+    if (!box.hidden) return "nothing was won";
+    throwOver(pieces.find(p => p.item.points));
+    draw();
+    if (box.hidden || box.textContent !== "+500 points" || getComputedStyle(box).pointerEvents !== "none") return `it says ${box.textContent}`;
+    draw();
+    if (box.textContent !== "+500 points" || !line.textContent.includes((before + 500).toLocaleString("en-GB"))) return "it should stay the same until there is more";
+    visit(quietStop);
+    if (box.hidden) return "a stop is worth something too";
+    endVoyage("Sank");
+    draw();
+    if (!box.hidden) return "the result is enough at the end";
+    reset();
+    return box.hidden && shownScore === 0;
+  });
+  check("Traders take a Doubloon as one square, like other cargo, for no points", () => {
+    sailWith("Gold Doubloon");
+    visit(trader);
+    const coin = pieces.find(p => p.item.points), planks = goods("Planks"), before = points.sold;
+    planks.shape = ["#"];
+    unstow(coin);
+    setSail();
+    if (phase !== "trade") return "it should not be given away";
+    stow(planks);
+    setSail();
+    return phase !== "trade" && !planks.trader && !pieces.includes(coin) && points.sold === before;
+  });
+  check("Doubloons turn up everywhere there is loot, and better ones further out", () => {
+    const quiet = strayCoin;
+    try {
+      strayCoin = realCoin;
+      const isCoin = name => / Doubloon$/.test(name || ""), worth = [];
+      for (let at = 0; at < AREAS.length; at++) {
+        sailWith();
+        area = at;
+        let seen = 0, total = 0;
+        for (let i = 0; i < 2000; i++) strayCoin().forEach(name => { seen++; total += ITEMS.find(item => item.name === name).points; });
+        if (Math.abs(seen / 20 - COIN_CHANCE) > 5) return `area ${at + 1} had ${seen} in 2000`;
+        if (seen) worth.push(total / seen);
+      }
+      if (!worth.every((value, i) => !i || value > worth[i - 1])) return `they were worth ${worth.map(Math.round).join()}`;
+      strayCoin = () => ["Gold Doubloon"];
+      sailWith();
+      if (chestFinds().filter(isCoin).length !== 1) return "one should be in a Chest";
+      sailWith();
+      openDive(EVENTS.find(event => event.dive), "");
+      if (dive.finds.filter(find => isCoin(find.item)).length !== 1) return "one should be on a wreck";
+      sailWith();
+      visit(EVENTS.find(event => event.name === "Drifting Crates"));
+      if (adrift.filter(box => isCoin(box.item)).length !== 1 || adrift.length !== 5) return "one should be afloat";
+      sailWith();
+      visit(stopWith({ finds: ["Lamp"] }));
+      if (pieces.filter(p => isCoin(p.item.name)).length !== 1) return "one should come with other finds";
+      sailWith("Chest", "Lockpick");
+      crew.forEach(person => { person.picksLocks = false; });
+      unlock(pieces.find(p => p.item.name === "Chest"), pieces.find(p => p.item.name === "Lockpick"));
+      return pieces.filter(p => isCoin(p.item.name)).length === 1 || "one should be in a Chest";
+    } finally { strayCoin = quiet; }
   });
   check("A fair trade swaps the items", () => {
     sailWith("Planks", "Hook");
@@ -2078,7 +2409,7 @@ function checkBoxes() {
     || holds.some(name => name !== "Anything" && !KINDS[name] && !ITEMS.some(item => item.name === name)) || grid[0] * CELL > BOARD_W - DOCK_X).map(item => item.name)));
   check("Boxes are only ever sold by traders", () => {
     const shops = EVENTS.filter(event => event.trade && [...event.trade.oneOf, ...event.trade.always].includes("Storage box"));
-    const others = JSON.stringify([CHEST_LOOT, BONUS_LOOT, CACHE, STARTING_CARGO, EVENTS.map(event => [event.outcomes, event.island, event.dive])]);
+    const others = JSON.stringify([CHEST_LOOT, CRATES, BONUS_LOOT, CACHE, STARTING_CARGO, EVENTS.map(event => [event.outcomes, event.island, event.dive])]);
     return shops.length > 0 && noneOf(["Storage box", ...KINDS["Storage box"].map(item => item.name)].filter(name => others.includes(`"${name}"`)));
   });
   check("Clicking a box opens it over the choices, and clicking it again or anywhere else closes it", () => {
@@ -2107,7 +2438,7 @@ function checkBoxes() {
   });
   check("A Wicker Basket only lies on islands in the deep mist, out in the open, and is never sold", () => {
     const name = "Wicker Basket", places = EVENTS.filter(event => JSON.stringify(event).includes(name));
-    if (KINDS["Storage box"].some(item => item.name === name) || [...CHEST_LOOT, ...BONUS_LOOT, ...CACHE, ...STARTING_CARGO].includes(name)) return "it should only be found lying around";
+    if (KINDS["Storage box"].some(item => item.name === name) || JSON.stringify([CHEST_LOOT, CRATES, BONUS_LOOT, CACHE, STARTING_CARGO]).includes(name)) return "it should only be found lying around";
     if (places.join() !== EVENTS.filter(event => event.island && event.areas.includes(3)).join()) return "it should be on every island in the deep mist";
     for (const event of places) for (const number of event.areas) {
       let seen = 0;
@@ -2167,7 +2498,7 @@ function checkBoxes() {
       if (other.counts === "Relic") relicsFound = relicsFound.filter(name => name !== other.name);
       addCargo(other.name);
       const piece = pieces[pieces.length - 1], should = item.holds[0] === "Anything"
-        ? !other.holds && other.name !== "Hammock" && other.shape.length <= item.grid[1] && other.shape[0].length <= item.grid[0]
+        ? !other.grid && other.name !== "Hammock" && other.shape.length <= item.grid[1] && other.shape[0].length <= item.grid[0]
         : item.holds.some(name => countsAs(piece, name));
       if (Boolean(roomInside(box, piece)) !== should) return `${item.name} ${should ? "refused" : "took"} ${other.name}`;
     }
@@ -2180,7 +2511,7 @@ function checkBoxes() {
       if (!spot) break;
       putInside(sack, piece, spot);
     }
-    return packed === 2 && holdIsLegal() || `it held ${packed} lots of Hardtack`;
+    return packed === 4 && holdIsLegal() || `it held ${packed} lots of Hardtack`;
   });
   check("What is in a box can be used, but doesn't take up the hold or cook", () => {
     sailWith("Food Sack", "Stove");
@@ -2347,7 +2678,7 @@ function checkIslands() {
       return true;
     });
   });
-  check("One or two heaps of broken planks wash up on the beach of every island, and there are no Planks in its chests", () => {
+  check("One or two heaps of broken planks wash up on the beach of every island", () => {
     for (const event of EVENTS.filter(e => e.island)) for (const number of event.areas) {
       const seen = new Set();
       for (let i = 0; i < 40; i++) {
@@ -2357,7 +2688,6 @@ function checkIslands() {
         const lying = island.chests.filter(chest => chest.pickup === "Loose Planks");
         seen.add(lying.length);
         if (!lying.every(({ hex }) => isShore(hex) && !fieldAt(hex) && groundOf({ hex }) === "sand" && findRoute(island.land, island.start, hex, {}))) return `${event.name} has some in the wrong place`;
-        if (island.chests.some(chest => !chest.cache && chest.items.includes("Planks"))) return `${event.name} has Planks in a chest`;
       }
       if ([...seen].sort().join() !== "1,2") return `${event.name} had ${[...seen].join(" or ")}`;
       if (!mightHold(event).includes("Loose Planks")) return "a Spyglass should mention them";
@@ -2609,8 +2939,12 @@ function playVoyage(careful) {
     if (phase === "trade") buySupplies();
     if (phase === "stow") {
       adrift.forEach(openContainer);
-      if (lockpicker() || canUseLockpick()) openChest();
+      pieces.filter(p => p.item.name === "Chest" && !p.unlocked).forEach(chest => {
+        const pick = lockpicker() ? null : pieces.find(p => p.item.name === "Lockpick");
+        if (lockpicker() || pick) unlock(chest, pick);
+      });
       pieces.filter(p => !isFixed(p)).forEach(unstow);
+      pieces.filter(p => p.unlocked).forEach(throwOver);
       stowAll();
       if (careful) mendHull();
       for (let i = 0; i < 3 && phase === "stow"; i++) setSail();   // sail on after any warnings
@@ -2663,6 +2997,180 @@ function buySupplies() {
   if (phase === "trade") setSail();      // sail on after a warning about supplies
 }
 
+function checkNight() {
+  section = "The silent night";
+  const night = AREAS.findIndex(one => one.night), place = AREAS[night];
+  const enter = (...names) => { sailWith(...names); area = night; areaStops = 0; };
+  const dark = (...names) => { enter(...names); visit({ name: "Test island", text: "", island: { risk: 2, rocks: 0, chests: [["Rope"]] } }); };
+  const seen = () => [...island.land.values()].filter(spot => !spot.unseen).map(spot => hexKey(spot.hex)).sort().join(" ");
+  const around = (...hexes) => hexes.map(hexKey).sort().join(" ");
+  check("The storm clears by itself after 10 stops, and there is no button for it", () => {
+    sailWith("Food");
+    area = night - 1;
+    areaStops = 0;
+    for (let i = 1; i <= 10; i++) {
+      areaStops++;
+      if (nextArea()) return "there should be no button for it";
+      areaStops--;
+      if (area !== night - 1) return `it changed after ${i - 1} stops`;
+      drift(1);
+    }
+    if (area !== night || areaStops !== 0 || !message().includes(place.clears) || !offers.every(event => event.areas.includes(night + 1) || event === threat)) return "the night should fall after the 10th stop";
+    draw();
+    return document.body.dataset.area === String(night) && !document.querySelector("#choices button.area");
+  });
+  check("After 10 stops of night the sun comes up over calm waters, and the areas start again", () => {
+    sailWith("Food", "Rope");
+    area = night;
+    areaStops = 0;
+    distance = 5;
+    drift(DAWN.after - 1);
+    if (area !== night || laps) return "it was too soon";
+    const before = multiplier(), cargo = pieces.length;
+    drift(1);
+    if (area !== 0 || laps !== 1 || areaStops !== 0 || !message().includes(DAWN.text)) return "the sun should come up";
+    if (multiplier() <= before || pieces.length > cargo || !aboard("Rope")) return "you should keep your score and your cargo";
+    broken = [];     // the second lap is hard on the ship, but that is not what this is about
+    phase = "choose";
+    carry("Lamp");
+    areaStops = AREAS[1].after;
+    travel();
+    if (area !== 1) return "the mist should come next, as before";
+    area = night;
+    areaStops = DAWN.after;
+    nextLeg();
+    if (laps !== 2 || area !== 0) return "it should go round as often as you like";
+    visit(stopWith({ finds: ["Lamp"] }));
+    if (looksOf(pieces[pieces.length - 1]).name !== ITEMS.find(item => item.name === "Lamp").qualities.slice(-1)[0].name) return "what you find should not get worse again";
+    reset();
+    return laps === 0;
+  });
+  check("The second lap is far harder in every way, and the first is not touched", () => {
+    const measure = on => {
+      sailWith();
+      laps = on;
+      atSea = 0;
+      const answer = { hunger: neededOf("Food", 9), ashore: islandRisk({ island: { risk: 2 } }), wear: 0, joins: 0, hit: 0 };
+      cheer = 60;
+      crew.forEach(person => { person.hurt = 0; });
+      passTime();
+      answer.sad = 60 - cheer;
+      for (let i = 0; i < 1000; i++) { answer.wear += wearOut().length; if (findRecruit(50)) answer.joins++; }
+      for (let i = 0; i < 200; i++) { broken = []; answer.hit += pickSection("collision").length; }
+      return answer;
+    };
+    const one = measure(0), two = measure(1), three = measure(2);
+    if (one.wear || two.wear < 540 || two.wear > 660) return `the hull gave way ${one.wear} and ${two.wear} times`;
+    if (two.hunger !== one.hunger + LAP.hunger || two.ashore !== one.ashore * LAP.risk || two.sad !== one.sad - LAP.cheer) return "hunger, risk or happiness is wrong";
+    if (two.joins > one.joins / 2 || two.hit < one.hit * 1.3) return `${one.joins} and ${two.joins} joined, ${one.hit} and ${two.hit} squares were smashed`;
+    return three.hunger > two.hunger && three.ashore > two.ashore && three.sad > two.sad || "the third lap should be worse still";
+  });
+  check("The hull can give way while the crew are ashore, and nothing is lost without a chance to stow it", () => {
+    let fell = 0;
+    for (let i = 0; i < 40; i++) {
+      landWith("Rope", "Planks", "Cannonballs", "Food", "Water");
+      laps = 1;
+      island.loot = [];
+      const before = pieces.length;
+      withRoll(0.01, leaveIsland);
+      if (broken.length !== 1 || !message().includes("tired hull")) return "the hull should give way";
+      if (pieces.length !== before) return "something was lost";
+      const loose = pieces.some(p => p.col === null);
+      if (loose) fell++;
+      if ((phase === "stow") !== loose) return `the ship was in ${phase} with ${loose ? "something" : "nothing"} loose`;
+    }
+    reset();
+    return true;
+  });
+  check("On an island at night, only the hex that your explorer is on can be seen", () => {
+    dark();
+    straightIsland();
+    lookAround();
+    if (seen() !== around([0, 4]) || chestsSeen().length) return `you could see ${seen()}`;
+    island.route = routeTo([3, 4]);
+    withRoll(0.999, sendCrew);
+    return seen() === around([3, 4]) || `after walking you could see ${seen()}`;
+  });
+  check("With a Lamp, the hexes touching your explorer can be seen too, and it gets dark again behind them", () => {
+    dark("Lamp");
+    straightIsland();
+    lookAround();
+    if (seen() !== around([0, 4], [1, 4])) return `you could see ${seen()}`;
+    island.route = routeTo([11, 4]);
+    if (chestsOn(island.route).length) return "the chest should not be given away yet";
+    withRoll(0.999, sendCrew);
+    if (seen() !== around([10, 4], [11, 4], [12, 4]) || chestsSeen().length !== 1) return `after walking you could see ${seen()}`;
+    selectCrew(crew[1]);
+    return seen() === around([0, 4], [1, 4]) || "it should be lit around whoever is picked";
+  });
+  check("In the dark, people find things they walk over, stop at what they bump into, and never end up in a ravine", () => {
+    dark();
+    straightIsland({ 1: { rock: true } });
+    lookAround();
+    island.route = routeTo([5, 4]);
+    withRoll(0.999, sendCrew);
+    if (hexKey(island.places.get(crew[0])) !== "0,4" || !message().includes("blocked in the dark")) return "the first step was onto a rock";
+    straightIsland();
+    lookAround();
+    island.route = routeTo([14, 4]);
+    withRoll(0.999, sendCrew);
+    if (!island.loot.includes(SUPPLIES[0])) return "they should pick up what they walk over";
+    dark("Hook");
+    pieces.find(p => p.item.name === "Hook").quality = 2;
+    straightIsland({ 3: { ravine: true } });
+    lookAround();
+    island.route = routeTo([3, 4]);
+    withRoll(0.999, sendCrew);
+    return hexKey(island.places.get(crew[0])) === "2,4" || `they ended up at ${island.places.get(crew[0])}`;
+  });
+  check("Cards warn about dark islands only at night and only without a Lamp", () => {
+    const warns = () => { offers = [EVENTS.find(event => event.name === "Quiet Island"), quietStop]; draw(); return document.querySelector("#choices").textContent.includes("Pitch dark"); };
+    enter();
+    const without = warns();
+    enter("Lamp");
+    const withLamp = warns();
+    sailWith();
+    return without && !withLamp && !warns();
+  });
+  check("Both choices are red now and then at night, and never anywhere else", () => {
+    const share = at => {
+      let reds = 0, both = 0;
+      for (let i = 0; i < 2500; i++) {
+        sailWithout(at);
+        nextLeg();
+        if (threat) reds++;
+        if (offers.every(event => event.threat)) { both++; if (offers[0].name === offers[1].name) return "the same one twice"; }
+      }
+      return 100 * both / reds;
+    };
+    const sailWithout = at => { phase = "choose"; offers = []; threat = twin = null; area = at; areaStops = areaThreats = 0; stops = 9; threatsFrom = 1; cheer = 50; keptOffers = null; missed = { Food: 0, Water: 0 }; };
+    enter();
+    const often = AREAS.map((_, at) => share(at));
+    return often.every((answer, at) => at === night ? answer > place.twins / 2 && answer < place.twins * 2 : answer === 0) || often.join(", ");
+  });
+  check("After two reds at once, the one you left still waits, next to something else", () => {
+    for (const pick of [0, 1]) {
+      enter();
+      const [one, other] = EVENTS.filter(event => event.threat && event.areas.includes(night + 1) && nuisanceOf(event)).map(giveName);
+      crew.forEach(person => { person.hurt = 0; });
+      threat = one; twin = other; offers = [one, other]; stops = 9;
+      const faced = offers[pick], left = offers[1 - pick];
+      visit(faced);
+      if (threat !== left || twin) return "the other one should be waiting";
+      if (phase === "stow") { warned = true; setSail(); }
+      if (phase === "choose" && (offers.filter(event => event.threat).length !== 1 || offers[1 - pick] !== left)) return "it should stay where it was, with something else beside it";
+    }
+    reset();
+    return threat === null && twin === null;
+  });
+  check("The night wears the crew down, but there is land to be found again", () => {
+    const loss = at => { sailWith(); area = at; areaStops = 0; atSea = 0; cheer = 60; crew.forEach(person => { person.hurt = 0; }); passTime(); return 60 - cheer; };
+    if (loss(night) - loss(night - 1) !== -place.cheer || !(place.cheer < 0)) return "happiness should fall faster";
+    const land = EVENTS.filter(event => event.island && event.areas.includes(night + 1));
+    return land.length >= 3 && place.risk === Math.max(...AREAS.map(one => one.risk)) && place.extraHit === Math.max(...AREAS.map(one => one.extraHit));
+  });
+}
+
 function checkVoyages() {
   section = "Whole voyages";
   const playMany = careful => {
@@ -2675,6 +3183,7 @@ function checkVoyages() {
     }
     return true;
   };
+  strayCoin = realCoin;
   check("60 careful voyages play through to the end", () => playMany(true));
   check("60 reckless voyages play through to the end", () => playMany(false));
 }
@@ -2691,7 +3200,7 @@ function runChecks() {
   canvas.setPointerCapture = () => {};   // the real one only works for a real mouse
   checkData();
   if (results.some(result => result.problem)) return "The game's rules weren't checked, because the lists need fixing first.";
-  [checkHold, checkDamage, checkCrew, checkAbilities, checkRecruits, checkScore, checkOnline, checkAreas, checkStrangeThings, checkRelics, checkSailing, checkAdrift, checkTrading, checkIslands, checkDives, checkBoxes, checkStorm, checkVoyages].forEach(run => run());
+  [checkHold, checkDamage, checkCrew, checkAbilities, checkRecruits, checkScore, checkOnline, checkAreas, checkStrangeThings, checkRelics, checkSailing, checkAdrift, checkTrading, checkIslands, checkDives, checkBoxes, checkStorm, checkNight, checkVoyages].forEach(run => run());
   reset();
   return "";
 }
