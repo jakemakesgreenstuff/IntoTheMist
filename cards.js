@@ -128,6 +128,7 @@ const cardChanges = new MutationObserver(changes => {
   new Set(changes.filter(change => change.type === "attributes").map(change => change.target)).forEach(paintCard);
 });
 cardChanges.observe(document.getElementById("choices"), { childList: true, subtree: true, attributeFilter: ["aria-pressed"] });
+[...document.getElementById("choices").children].forEach(button => cardSizes.observe(button));     // the crew were put there before this file was loaded
 
 // ---------- THE LOGO: big gold letters ----------
 // The big letters are shapes, with 1 as their full height. Their widths come first.

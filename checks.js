@@ -3467,7 +3467,7 @@ function checkPacks() {
 
   check("Everyone has a pack that can be drawn, with room for a Chest or a barrel, and Rook has the biggest", () => noneOf(everyone.filter(({ name, pack }) => {
     const has = (c, r) => pack[r]?.[c] === "#", room = (w, h) => cells(pack.map(row => row.replace(/\./g, "#"))).some(([c, r]) => Array.from({ length: w * h }, (_, i) => has(c + i % w, r + Math.floor(i / w))).every(Boolean));
-    return pack.some(row => row.length !== pack[0].length) || pack.length > 3 || pack[0].length > 4 || !room(3, 2) || !room(2, 3) || name !== "Rook" && size({ pack }) >= size(everyone.find(p => p.name === "Rook"));
+    return pack.some(row => row.length !== pack[0].length) || pack.length > 3 || pack[0].length > 5 || !room(3, 2) || !room(2, 3) || name !== "Rook" && size({ pack }) >= size(everyone.find(p => p.name === "Rook"));
   }).map(({ name }) => name)));
   check("At most three go ashore, picked at random from the healthy ones", () => {
     sailWith();
@@ -3698,7 +3698,8 @@ function checkPacks() {
       withRoll(0.999, () => { const wear = wearOut; wearOut = () => ["cannonball", "cannonball", "collision"]; try { leaveIsland(); } finally { wearOut = wear; } });
       const loose = pieces.filter(p => p.col === null);
       if (!loose.some(p => p.item.name === "Raw Fish")) return "the cat's fish should be there";
-      if (loose.some(p => p.dock[1] < PACK_ROW) || DOCK_Y + PACK_ROW * CELL < PACK_Y + PACK_HIGH) return "something is under a card";
+      const under = packs.map(packCard).some(([x, y]) => loose.some(({ dock: [c, r], shape }) => DOCK_X + c * CELL < x + PACK_WIDE && DOCK_X + (c + shape[0].length) * CELL > x && DOCK_Y + r * CELL < y + PACK_HIGH && DOCK_Y + (r + shape.length) * CELL > y));
+      if (under || loose.some(p => p.dock[1] < PACK_ROW) || DOCK_Y + PACK_ROW * CELL < PACK_Y + PACK_HIGH) return "something is under a card";
     }
     return true;
   });
@@ -3738,7 +3739,7 @@ function checkPacks() {
       if (hexCentre([0, 4])[0] - HEX < PACK_X + PACK_WIDE) return "the island is under them";
       const was = island;
       island = null;
-      const back = boxes(), bad = back.some(([x, , wide], i) => x + wide > BOARD_W || i && x < back[i - 1][0] + back[i - 1][2]);
+      const back = boxes(), bad = back.some(([x, y, wide], i) => x + wide > BOARD_W || back.slice(0, i).some(([left, top]) => x < left + wide && left < x + wide && y < top + PACK_HIGH && top < y + PACK_HIGH));
       island = was;
       if (bad) return `they don't fit at the boat: ${JSON.stringify(back)}`;
     }
@@ -3785,10 +3786,13 @@ function playVoyage(careful) {
 function exploreIsland(careful) {
   while (phase === "island") {
     if (!island.selected && !careful) island.selected = pickRandom(island.party);
-    const routes = !island.selected ? [] : chestsSeen().filter(chest => !chest.open).map(chest => routeTo(chest.hex)).filter(Boolean);
+    const routes = !island.selected ? [] : [...chestsSeen().filter(chest => !chest.open), ...(island.rooms || []).filter(room => !room.entered)].map(chest => routeTo(chest.hex)).filter(Boolean);
     if (!routes.length) { leaveIsland(); return; }
     island.route = routes.sort((a, b) => a.length - b.length)[0];
+    const person = island.selected;
     sendCrew();
+    // Take whatever there is room for from inside a building.
+    if (island && island.isle && openBox?.room) inside(openBox).forEach(piece => { const spot = roomInside(packOf(person), piece); if (spot) putInside(packOf(person), piece, spot); });
   }
 }
 
@@ -4100,7 +4104,7 @@ function checkEffects() {
     sailWith();
     visit(EVENTS.find(event => event.island));
     const [x, y] = hexCentre(island.start);
-    if (at(x, y) !== null || at(190, 570) !== "sea") return "the island";
+    if (at(x, y) !== null || at(PACK_X + PACK_WIDE + 8, 572) !== "sea") return "the island";
     if (at(PACK_X + 120, PACK_Y + 20) !== null) return "the cards of whoever is ashore";
     sailWith();
     visit(EVENTS.find(event => event.dive));
@@ -4769,6 +4773,306 @@ function checkNight() {
   });
 }
 
+// Play with the new islands for a while. Painting them is slow, so only the checks that look at them do it.
+function onNewIslands(action, painted = false) {
+  const paint = ISLES.paint;
+  newIslands = skipWalks = true;
+  if (!painted) ISLES.paint = () => {};
+  try { return action(); } finally { newIslands = skipWalks = false; ISLES.paint = paint; }
+}
+
+function landOn(name, ...cargo) {
+  sailWith(...cargo);
+  const { area: place } = ISLES.list.find(isle => isle.name === name);
+  area = ISLE_AREAS.indexOf(place);
+  visit(giveIsle(EVENTS.find(event => event.island && event.areas.includes(area + 1)), name));
+  island.risk = 0;
+}
+
+function checkIsles() {
+  section = "The new islands";
+  const every = (test, times = 1) => onNewIslands(() => unseen(() => noneOf(ISLES.list.flatMap(({ name }) => { for (let i = 0; i < times; i++) { landOn(name); const problem = test(name); if (problem) return [`${name}: ${problem}`]; } return []; }))));
+  const go = hex => { island.route = routeTo(hex); if (!island.route) return false; sendCrew(); return true; };
+  check("There are islands for every area, each with its own name", () => ISLE_AREAS.every(place => ISLES.list.filter(isle => isle.area === place).length > 5) && noneOf(repeated(ISLES.list.map(isle => isle.name))));
+  check("Every building can be walked to, and has a room with a picture and a floor inside it", () => every(() => {
+    const buildings = island.isle.things.filter(({ k }) => ROOM_OF[k]).length;
+    if (island.rooms.length !== buildings) return `${buildings} buildings but ${island.rooms.length} rooms`;
+    const bad = island.rooms.find(room => !routeTo(room.hex));
+    return bad && `no way to the ${bad.item.name}`;
+  }));
+  check("Every room is a floor that fits on its picture, with real finds", () => noneOf(Object.entries(ROOMS).filter(([key, { at: [x, y], floor: [c, r], finds, rare = {} }]) =>
+    2 * x + c * CELL > ROOM_SIZE[0] || 2 * y + r * CELL > ROOM_SIZE[1] || !roomPictures[key] || [...Object.keys(finds), ...Object.keys(rare)].some(name => name !== "Food" && !ITEMS.some(item => item.name === name))).map(([key]) => key)));
+  check("Everything there is to find can be walked to, and is on a hex of its own", () => every(() => {
+    const places = [...island.chests, ...island.rooms];
+    if (repeated(places.map(({ hex }) => hexKey(hex))).length) return "two things are on one hex";
+    if (places.some(({ hex }) => hexKey(hex) === hexKey(island.start))) return "something is where they land";
+    return places.some(({ hex }) => !routeTo(hex)) ? "something is out of reach" : "";
+  }, 3));
+  check("Driftwood is Loose Planks, barrels are food or water, and each can only be taken once", () => every(() => {
+    const [person] = island.party;
+    for (const chest of island.chests.filter(one => one.labels)) {
+      if (chest.labels.every(label => label === "Driftwood") && chest.items.some(name => name !== "Loose Planks")) return "the driftwood was something else";
+      if (chest.labels.every(label => /^Barrel/.test(label)) && !chest.items.every(name => name === "Water" || FOODS.some(food => food.name === name) || BONUS_LOOT.includes(name) || LATE_AREAS.includes(area + 1))) return `a barrel held ${chest.items}`;
+    }
+    const chest = island.chests.find(one => one.labels);
+    if (!chest) return "";
+    island.selected = person;
+    const before = pieces.length, count = chest.items.length;
+    go(chest.hex);
+    const gained = pieces.length - before;
+    if (gained < count) return "nothing was picked up";
+    if (island.isle.things.some(thing => chest.things.includes(thing))) return "it is still in the picture";
+    go(island.start);
+    const after = pieces.length;
+    go(chest.hex);
+    return pieces.length > after + 3 ? "it could be taken twice" : "";
+  }));
+  check("A locked Chest in the open is part of the island, whether it was put there or not, and comes away whole", () => onNewIslands(() => unseen(() => {
+    const spots = ISLES.list.filter(({ has }) => has.includes("chest")).map(({ name }) => name);
+    if (spots.length !== 8) return `${spots.length} islands have a place for one`;
+    return noneOf(spots.flatMap(name => {
+      let times = 0;
+      const [x, y] = (({ x, y }) => [x, y])(ISLES.open(name).things.find(({ k }) => k === "chest"));
+      for (let i = 0; i < 40; i++) {
+        landOn(name);
+        const found = island.chests.filter(isChest), painted = island.isle.things.filter(({ k }) => k === "chest");
+        if (found.length > 1 || found.length !== painted.length) return [`${name}: ${found.length} found and ${painted.length} painted`];
+        if (!found.length) continue;
+        times++;
+        if (found[0].things[0] !== painted[0] || painted[0].x !== x || painted[0].y !== y) return [`${name}: it is not where it was put`];
+        if (found[0].items.length !== 1 || !routeTo(found[0].hex)) return [`${name}: it can't be fetched`];
+        if (times > 1) continue;
+        go(found[0].hex);
+        if (!inside(packOf(island.selected)).some(piece => isNamed(piece, "Chest")) || island.isle.things.some(({ k }) => k === "chest")) return [`${name}: it was not carried off`];
+      }
+      return times < 8 || times > 32 ? [`${name}: ${times} of 40 had one`] : [];
+    }));
+  })));
+  check("Going to a building opens its room with everything in it, and what is left behind is lost", () => every(() => {
+    for (const room of island.rooms) {
+      if (!go(room.hex)) return "there is no way there";
+      if (hexKey(island.places.get(island.selected)) !== hexKey(room.hex)) return "they went somewhere else";
+      if (openBox !== room) return `the ${room.item.name} did not open`;
+      if (inside(room).length + (pileAt(room.hex) ? inside(pileAt(room.hex)).length : 0) < room.finds.length || !inside(room).length) return `some of the ${room.item.name} is missing`;
+      if (inside(room).some(piece => !fitsInside(room, piece, piece.col, piece.row))) return "something is off the floor";
+      const prize = inside(room)[0], pack = packOf(island.selected);
+      pieces = pieces.filter(piece => piece.box !== pack);
+      const spot = roomInside(pack, prize);
+      if (!spot) return `nobody could pick up the ${prize.item.name}`;
+      putInside(pack, prize, spot);
+      const other = island.party.find(person => person !== island.selected);
+      if (inReach(packOf(other), inside(room)[0] || prize)) return "someone far away could reach in";
+    }
+    const rooms = island.rooms;
+    withRoll(0.999, leaveIsland);
+    return pieces.some(piece => rooms.includes(piece.box)) ? "the rooms followed them home" : "";
+  }));
+  check("Cliffs are only climbed by the steps, and the way back is the same as the way there", () => every(() => {
+    for (const { hex } of island.land.values()) for (const next of neighbours(hex)) {
+      const [a, b] = [hex, next].map(one => island.land.get(hexKey(one)));
+      if (!b) continue;
+      if (canStep(a, b) !== canStep(b, a)) return `one way only between ${hex} and ${next}`;
+      if (canStep(a, b) && isleLevel(a) !== isleLevel(b) && a.tile[0] !== "u" && b.tile[0] !== "u") return "someone climbed a cliff";
+    }
+    return "";
+  }));
+  check("Planks cross a river and stay there, and nobody goes through jungle", () => onNewIslands(() => unseen(() => {
+    landOn("Turtleback", "Planks");
+    const far = [...island.land.values()].find(({ hex, wild, rock, ravine }) => !wild && !rock && !ravine && routeTo(hex) && bridgesNeeded(routeTo(hex)).length === 1);
+    if (!far) return "no river needed a bridge";
+    const before = pieces.filter(piece => isNamed(piece, "Planks")).length, wet = bridgesNeeded(routeTo(far.hex))[0];
+    if (!go(far.hex)) return "nobody went";
+    if (!wet.bridged || !island.isle.tiles[wet.hex[1]][wet.hex[0]].endsWith("=") || pieces.filter(piece => isNamed(piece, "Planks")).length !== before - 1) return "there is no bridge";
+    return ![...island.land.values()].some(({ hex, wild }) => wild && routeTo(hex)) || "someone walked into the jungle";
+  })));
+  check("Farms and animals give food or hops once, and then are gone", () => onNewIslands(() => unseen(() => {
+    for (const [name, kind] of [["The Forgotten Isle", "Pig Wallow"], ["The Forgotten Isle", "Hop Field"], ["Broken Crown", "Chicken Run"], ["Hollow Bay", "Goat Hill"]]) {
+      landOn(name);
+      const field = island.fields.find(one => one.kind.name === kind);
+      if (!field || !field.things.length) return `${name} has no ${kind}`;
+      go(field.hexes[0]);
+      if (!field.crossed || !field.found.length || island.isle.things.some(thing => field.things.includes(thing))) return `${kind} went wrong`;
+    }
+    return true;
+  })));
+  check("The crew are drawn, every hex can be pointed at, and clicking twice walks there", () => onNewIslands(() => {
+    for (const name of ["Governor\x27s Folly", "The Green Maw", "Old Smoky", "Moonlit Crates"]) {
+      landOn(name);
+      const open = [...island.land.values()].filter(({ hex }) => routeTo(hex)), missed = open.filter(({ hex }) => { const at = hexAt(...hexCentre(hex)); return !at || hexKey(at) !== hexKey(hex); });
+      if (missed.length > open.length * 0.3) return `${name}: ${missed.length} of ${open.length} hexes are hidden`;
+      if (open.some(({ hex }) => { const [x, y] = hexCentre(hex); return x < PACK_X + PACK_WIDE + 20 || x > BOARD_W - 10 || y < 10 || y > BOARD_H - 10; })) return `${name} goes off the board`;
+      const pointable = []; for (let x = 200; x < BOARD_W; x += 6) for (let y = 4; y < BOARD_H; y += 6) { const at = hexAt(x, y); if (at) pointable.push(hexKey(at)); }
+      const lost = [...island.chests, ...island.rooms].filter(({ hex }) => !pointable.includes(hexKey(hex)));
+      if (lost.length) return `${name}: nobody could click on ${lost.map(({ item, labels }) => item ? item.name : labels)}`;
+      const target = island.chests.find(one => one.labels), [x, y] = hexCentre(target.hex);
+      if (hexKey(hexAt(x, y)) !== hexKey(target.hex)) continue;
+      pointer("pointerdown", x, y); pointer("pointerup", x, y);
+      if (!island.route) return `${name}: the first click showed no way`;
+      pointer("pointerdown", x, y); pointer("pointerup", x, y);
+      if (!target.open) return `${name}: the second click did nothing`;
+    }
+    return true;
+  }, true));
+  check("Islands come up in their own areas, and not again until the rest have", () => onNewIslands(() => unseen(() => {
+    sailWith();
+    for (const number of AREAS.keys()) {
+      area = number;
+      islesSeen = [];
+      const seen = [], events = EVENTS.filter(event => event.island && event.areas.includes(number + 1));
+      for (let i = 0; i < 5; i++) { const event = giveName(pickRandom(events)); seen.push(event.title); if (ISLES.list.find(isle => isle.name === event.title).area !== ISLE_AREAS[number]) return `${event.title} is in the wrong area`; }
+      if (repeated(seen).length) return `${repeated(seen)} came up twice`;
+    }
+    return true;
+  })));
+  check("In the silent night only the ground by your feet can be seen, or a hex further for each quality of Lamp, and nothing out of sight is named", () => onNewIslands(() => unseen(() => noneOf(ISLES.list.filter(isle => isle.area === "night").flatMap(({ name }) => [0, 1, 2, 3].flatMap(far => {
+    landOn(name, ...(far ? ["Lamp"] : []));
+    pieces.filter(piece => isNamed(piece, "Lamp")).forEach(lamp => { lamp.quality = far - 1; });
+    lookAround();
+    const wrong = [...island.land.values()].filter(({ hex, unseen }) => unseen !== (hexDistance(hex, island.places.get(island.selected)) > far && !isLit(hex)));
+    if (wrong.length) return [`${name}: ${wrong.length} hexes are wrong with a Lamp of quality ${far}`];
+    const told = [...island.land.values()].filter(spot => spot.unseen && isleLabel(spot.hex) !== "Too dark to see");
+    return told.length || chestsSeen().some(chest => hexDistance(chest.hex, island.places.get(island.selected)) > far && !isLit(chest.hex)) ? [`${name}: something in the dark is named`] : [];
+  }))))));
+  check("At night, crates, chests, driftwood, hops, animals and parrots can only be seen where light falls on them", () => onNewIslands(() => {
+    const { width, height } = ISLES.sheet, dots = pen => pen.getImageData(0, 0, width, height).data;
+    return noneOf(ISLES.list.filter(isle => isle.area === "night").flatMap(({ name }) => {
+      landOn(name);
+      drawUnlit(0);
+      const { lights } = lightsNow(0), lit = dots(litPen), bare = dots(barePen), hidden = island.isle.things.filter(thing => UNLIT.includes(thing.k));
+      const shows = hidden.filter(({ x, y }) => { const top = ISLES.top(x, y) - 4; return lights.every(([a, b, far]) => Math.hypot(x - a, (top - b) / 0.62) > far + 2) && lit[4 * (Math.round(top) * width + Math.round(x)) + 3]; });
+      if (shows.length) return [`${name}: the ${shows[0].k} is lit with no light near it`];
+      // Without a light, the island has to look the same as if they weren't there.
+      island.isle.things = island.isle.things.filter(thing => !hidden.includes(thing));
+      paintIsle(island.isle, false);
+      return dots(barePen).some((n, i) => n !== bare[i]) ? [`${name}: something shows in the dark`] : [];
+    }));
+  }, true));
+  check("Nobody walks through anything in the dark", () => onNewIslands(() => unseen(() => noneOf(ISLES.list.filter(isle => isle.area === "night").flatMap(({ name }) => {
+    landOn(name);
+    for (let i = 0; i < 25 && island; i++) {
+      island.risk = 0;
+      const ways = [...island.land.values()].map(spot => routeTo(spot.hex)).filter(Boolean);
+      if (!ways.length) break;
+      island.route = pickRandom(ways);
+      sendCrew();
+      const spot = island && island.land.get(hexKey(island.places.get(island.selected)));
+      if (spot && (spot.wild || spot.rock || spot.ravine && !spot.bridged)) return [`${name}: someone is standing on ${spot.tile}`];
+    }
+    return [];
+  })))));
+  check("The sea, the beach, the rivers and the weather move, and the land doesn't", () => onNewIslands(() => {
+    const look = t => { const picture = ISLES.life(t); return picture.getContext("2d").getImageData(0, 0, picture.width, picture.height).data; };
+    return noneOf([["Turtleback", "sea", "sand"], ["Gull Bones", "sea", "sand"], ["Broken Teeth", "sea", "sand"]].flatMap(([name, ...moves]) => {
+      landOn(name);
+      const a = look(3).slice(), b = look(4.5).slice(), again = look(3), moved = {};
+      if (again.some((n, i) => n !== a[i])) return [`${name}: a moment doesn't look the same twice`];
+      for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 3] !== b[i + 3]) { const { what } = ISLES.under(i / 4 % 600, Math.floor(i / 2400)); moved[what] = (moved[what] || 0) + 1; }
+      const still = moves.filter(what => !moved[what]);
+      if (still.length) return [`${name}: no movement on the ${still}`];
+      return name === "Turtleback" && (moved.grass || moved.rock || moved.sawdust) ? [`${name}: the land moves`] : [];
+    }));
+  }, true));
+  check("Tapping sand, grass, rocks, leaves, wood and water each gives off its own kind of bits", () => onNewIslands(() => {
+    landOn("Turtleback");
+    openBox = null;
+    const box = canvas.getBoundingClientRect(), found = {};
+    for (let y = 30; y < 560; y += 6) for (let x = 330; x < 1100; x += 6) {
+      const { what, colors } = ISLES.under(x / 2, y / 2);
+      if (effects.burstAt(canvas, box.left + x * box.width / BOARD_W, box.top + y * box.height / BOARD_H) !== what) return `${what} at ${x}, ${y} gives the wrong thing`;
+      if (colors && (!colors.length || colors.some(color => !/^#[0-9a-f]{6}$/.test(color)))) return `${what} has the colours ${colors}`;
+      found[what] = true;
+    }
+    return noneOf(["sand", "grass", "rock", "leaf", "sawdust", "sea"].filter(what => !found[what]));
+  }, true));
+  check("There are bits for everything that can be tapped on an island", () => {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return true;     // there aren't any
+    return noneOf(["sand", "grass", "rock", "leaf", "sawdust", "sea", "feathers", "sparks", "smoke", "step"].filter(kind => { const before = effects.busy(); effects.burst(kind, -100, -100, ["#ffffff"]); return effects.busy() - before < 2; }));
+  });
+  check("30 careful and 30 reckless voyages with the new islands play through to the end", () => onNewIslands(() => unseen(() => {
+    for (let i = 0; i < 60; i++) { const answer = playVoyage(i % 2 === 0); if (answer !== true) return answer; }
+    return true;
+  })));
+}
+
+// ---------- SOUNDS ----------
+function checkSounds() {
+  section = "Sounds";
+  // The sounds asked for while something happened, in order.
+  const during = action => { const usual = sounds.play, seen = []; sounds.play = kind => { if (kind) seen.push(kind); }; try { action(); } finally { sounds.play = usual; } return seen; };
+  const named = name => pieces.find(p => p.item.name === name), free = piece => cells(hold).find(([c, r]) => fits(piece, c, r));
+  const middleOf = (piece, [c, r]) => { const [a, b] = cells(piece.shape)[0]; return [HOLD_X + (c + a + 0.5) * CELL, HOLD_Y + (r + b + 0.5) * CELL]; };
+  const has = (seen, ...kinds) => kinds.every(kind => seen.includes(kind)) || `heard ${seen.join() || "nothing"}`;
+  check("Every sound that can be asked for has a recording", () => noneOf(Object.entries(sounds.kinds).filter(([, [ids, loud]]) => !ids.length || !(loud > 0 && loud <= 1) || ids.some(id => !window.SOUND_FILES[id] && !sounds.ready[id])).map(([kind]) => kind)));
+  check("Every item has a sound for picking it up and one for putting it down", () => noneOf(ITEMS.filter(({ name }) => { const piece = makePiece(name); return !sounds.kinds[sounds.liftOf(piece)] || !sounds.kinds[`put ${sounds.madeOf(piece)}`]; }).map(({ name }) => name)));
+  check("Moving cargo is heard: picking it up, putting it down, and when it won't fit", () => {
+    loadedDock();
+    const rope = named("Rope"), spot = free(rope);
+    const good = during(() => dragOnto(rope, middleOf(rope, spot)));
+    if (good.join() !== "lift cloth,put cloth") return good.join();
+    const other = pieces.find(p => p.item.name !== "Rope" && !onDeck(p)), bad = during(() => dragOnto(other, middleOf(other, spot)));
+    return bad[bad.length - 1] === "nope" && !bad.some(kind => kind.startsWith("put")) || bad.join();
+  });
+  check("A tap makes no moving sounds", () => { sailWith("Rope"); const seen = during(() => tap(named("Rope"))); return !seen.length || seen.join(); });
+  check("Throwing something away splashes, but a Doubloon jingles and the Parrot just leaves", () => {
+    const last = name => { sailWith(name); const seen = during(() => dragOnto(named(name), [SIDE_X + 100, SIDE_Y + 20])); return seen.filter(kind => ["splash", "put coin"].includes(kind)).pop(); };
+    return last("Rope") === "splash" && last("Gold Doubloon") === "put coin" && last("Parrot") === undefined;
+  });
+  check("Boxes open and shut, and a lock clicks", () => {
+    sailWith("Food Sack");
+    draw();
+    const seen = during(() => { tap(named("Food Sack")); tap(named("Food Sack")); });
+    if (seen.join() !== "open,close") return seen.join();
+    sailWith("Chest", "Lockpick");
+    draw();
+    return has(during(() => dragOnto(named("Lockpick"), pointOn(named("Chest")))), "lock", "open");
+  });
+  check("Breaking the hull, mending it, cards and setting off are heard", () => {
+    sailWith("Planks");
+    const small = during(() => damageHull(["cannonball"])), big = during(() => damageHull(["collision"]));
+    if (!small.includes("small break") || !big.includes("big break")) return `${small} and ${big}`;
+    const mended = during(() => repair(named("Planks"), broken.slice(0, 1)));
+    if (!mended.includes("hammer")) return "no hammer";
+    sailWith();
+    return has(during(() => visit(quietStop)), "creak", "cards");
+  });
+  check("The cards are only heard when they are new", () => {
+    sailWith("Food Sack");
+    draw();
+    return !during(() => { tap(named("Food Sack")); tap(named("Food Sack")); draw(); }).includes("cards");
+  });
+  check("A sea monster roars, and our Cannon is heard when it fires", () => {
+    sailWith("Cannon", "Cannonballs");
+    return has(during(() => visit(giveName(EVENTS.find(event => event.name === "Sea Creature")))), "roar", "cannon");
+  });
+  check("Footsteps follow the ground, and sand is silent", () => {
+    const usual = ISLES.under, heard = what => { ISLES.under = () => ({ what, colors: [] }); try { return during(() => footstep([300, 300])).join(); } finally { ISLES.under = usual; } };
+    const got = ["grass", "rock", "sawdust", "sea", "sand"].map(heard).join("/");
+    return got === "grass/rock/wood/wet/" || got;
+  });
+  check("The volume slider is remembered, goes from silent to loud, and turns the sound back on", () => {
+    const keys = ["into-the-mist-sound", "into-the-mist-volume"], kept = keys.map(key => localStorage.getItem(key)), was = [sounds.volume, sounds.muted];
+    const loud = [0, 30, 65, 100].map(level => { sounds.turnTo(level); return sounds.loudness(); }), saved = localStorage.getItem(keys[1]);
+    sounds.mute(true);
+    const quiet = sounds.loudness();
+    sounds.turnTo(50);
+    const on = !sounds.muted;
+    sounds.turnTo(was[0]);
+    sounds.mute(was[1]);
+    keys.forEach((key, i) => kept[i] === null ? localStorage.removeItem(key) : localStorage.setItem(key, kept[i]));
+    return loud[0] === 0 && loud.every((level, i) => !i || level > loud[i - 1]) && loud[3] <= 1 && loud[2] < 0.45 && saved === "100" && quiet === 0 && on || loud.join();
+  });
+  check("Turning the sound off is remembered, and it makes no noise until it is turned on again", () => {
+    const was = sounds.muted, key = "into-the-mist-sound", kept = localStorage.getItem(key);
+    sounds.mute(true);
+    const off = sounds.muted && localStorage.getItem(key) === "off";
+    sounds.mute(false);
+    const on = !sounds.muted && localStorage.getItem(key) === "on";
+    sounds.mute(was);
+    kept === null ? localStorage.removeItem(key) : localStorage.setItem(key, kept);
+    return off && on;
+  });
+}
+
 function checkVoyages() {
   section = "Whole voyages";
   const playMany = careful => {
@@ -4799,7 +5103,7 @@ function runChecks() {
   canvas.setPointerCapture = () => {};   // the real one only works for a real mouse
   checkData();
   if (results.some(result => result.problem)) return "The game's rules weren't checked, because the lists need fixing first.";
-  [checkHold, checkDamage, checkCrew, checkAbilities, checkRecruits, checkScore, checkOnline, checkAreas, checkStrangeThings, checkRelics, checkSailing, checkAdrift, checkTrading, checkPorts, checkIslands, checkPacks, checkDives, checkBoxes, checkStorm, checkParrot, checkCrab, checkLate, checkEffects, checkShine, checkTouches, checkCampfire, checkCards, checkNight, checkVoyages].forEach(run => run());
+  [checkHold, checkDamage, checkCrew, checkAbilities, checkRecruits, checkScore, checkOnline, checkAreas, checkStrangeThings, checkRelics, checkSailing, checkAdrift, checkTrading, checkPorts, checkIslands, checkPacks, checkDives, checkBoxes, checkStorm, checkParrot, checkCrab, checkLate, checkEffects, checkShine, checkTouches, checkCampfire, checkCards, checkNight, checkIsles, checkSounds, checkVoyages].forEach(run => run());
   reset();
   return "";
 }

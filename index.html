@@ -29,14 +29,21 @@
         <p>Drag Planks over a red X to repair the hull. Leave it too long and the hold starts to flood, and if it all floods, the ship sinks.</p>
         <p>Traders swap cargo by the square. For every 2 squares you offer, you get 1 more free. Anything in your hold with a blue ring round it isn't paid for yet. They will take a Lamp or a Spyglass, but never sell one. Look for those in locked Chests.</p>
         <p>In a port you can move everything aboard, even the Cannon, the Stove and the Hammocks. You can also swap your crew for the people waiting there, and some of them can't be met anywhere else. Click their card, then whoever should make way. There is always a Grog and a cooked meal on the dock, free to take.</p>
-        <p>Up to three healthy crew go ashore on an island. Click a card on the left, then somewhere to go. Whoever finds something carries it, and some people can carry more than others. If there is no room it stays on the ground: drag things about to choose what to take, or hand them to someone in the same place. Everyone has to get back to the boat, and that is as risky as the way there. Then drag what they brought into the hold. Anyone who dies loses what they were carrying.</p>
-        <p>On islands, barrels hold food and water, plain crates hold Lockpicks and other tools, and roped crates hold Planks. Chests have the best things in them, but they stay locked until you open them on the boat.</p>
+        <p>Up to three healthy crew go ashore on an island. Click a card on the left, then somewhere to go, and click there again to send them. Cliffs are only climbed by the steps, and Planks will cross a river. Go to a building to see inside it, and drag what you want onto the card of whoever is there. Whoever finds something carries it, and some people can carry more than others. If there is no room it stays on the ground: drag things about to choose what to take, or hand them to someone in the same place. Everyone has to get back to the boat, and that is as risky as the way there. Then drag what they brought into the hold. Anyone who dies loses what they were carrying.</p>
+        <p>On islands, barrels hold food and water, and crates hold tools or Planks. Driftwood can be picked up as Loose Planks. Anything else worth having is inside the buildings. Chests have the best things in them, but they stay locked until you open them on the boat.</p>
         <p>To get rid of something, drag it to the red strip that appears under the boat. A Doubloon dropped there is sold for extra points. Traders take Doubloons too, and count them as far more than the one square they fill: 2 for bronze, 4 for silver and 6 for gold. If a Crab climbs aboard, over the side is the only place for it.</p>
         <p>The storm and the silent night have rare things in them that turn up nowhere else. Medicine is one: drag it off the boat and onto someone who is hurt.</p>
         <p>To open a locked Chest, drag a Lockpick onto it. Anyone who can pick locks does it for free: just click the Chest. It leaves your hold and opens on the right, so there is room to drag in what you want. The rest is left behind when you sail on.</p>
         <p>Hover over an item, or tap it, to see what it does. Click a storage box or a basket to open it, and drag things in and out.</p>
       </div>
     </details>
+    <div id="sounds-box">
+      <button id="sound" aria-label="Sound" title="Sound" aria-expanded="false" aria-controls="volume"><canvas width="11" height="9"></canvas></button>
+      <div id="volume" hidden>
+        <label>Volume <input type="range" min="0" max="100" step="5"></label>
+        <button type="button">Turn off</button>
+      </div>
+    </div>
     <button id="reset">Start again</button>
     <button id="full" hidden>Full screen</button>
   </header>
@@ -67,12 +74,15 @@
   </div>
 </main>
 
-<!-- data.js holds the lists to edit; game.js holds the rules and must come after it. online.js is the leaderboard for all players. scene.js is the moving background, cards.js draws the cards, and effects.js the little splashes. -->
+<!-- data.js holds the lists to edit; game.js holds the rules and must come after it. online.js is the leaderboard for all players. islands-art.js paints the islands and islands.js has their rules. scene.js is the moving background, cards.js draws the cards, and effects.js the little splashes. -->
 <script src="data.js"></script>
 <script src="online.js"></script>
+<script src="islands-art.js"></script>
+<script src="islands.js"></script>
 <script src="game.js"></script>
 <script src="scene.js"></script>
 <script src="cards.js"></script>
 <script src="effects.js"></script>
+<script src="sounds.js"></script>
 </body>
 </html>

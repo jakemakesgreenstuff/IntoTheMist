@@ -129,9 +129,14 @@
 
   // A bolt of lightning lights up the clouds every so often. It fades slowly and never flickers.
   const BOLT_EVERY = 11, BOLT_LASTS = 0.9;
+  let heard = null;
   function lightning(time) {
     const strike = Math.floor(time / BOLT_EVERY), age = time - strike * BOLT_EVERY;
     if (still || age > BOLT_LASTS) return;
+    if (strike !== heard) {     // the thunder comes a little after it
+      heard = strike;
+      window.sounds?.play("thunder", { after: 0.7 });
+    }
     pen.globalAlpha = 0.22 * (1 - age / BOLT_LASTS);
     box(pen, 0, 0, wide, horizon, "#cfdcf2");
     pen.globalAlpha = 1 - age / BOLT_LASTS;

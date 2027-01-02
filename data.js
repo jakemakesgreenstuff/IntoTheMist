@@ -54,11 +54,11 @@ const ITEMS = [
   { name: "Planks",      color: "#a9794a", picture: 46, at: [-0.33, -0.21, 2.67, 3.43], shape: ["##", "##", "##"], repairs: true,
     text: "Sturdy timber. Each square patches one damaged hull square and stops it flooding. Might prove handy ashore too." },
   { name: "Lamp",        color: "#e0b04a", shape: ["#", "#"],
-    text: "A steady flame against the dark. Opens the way into the mist, improves your odds in gloomy places, and may reveal hidden things ashore.",
+    text: "A steady flame against the dark. Opens the way into the mist, improves your odds in gloomy places, and shows what the dark is hiding, ashore and below decks.",
     qualities: [
-      { name: "Tin Lamp", color: "#e0b04a", picture: 5, at: [-0.64, -0.07, 2.29, 2.13], text: "" },
-      { name: "Storm Lamp", color: "#e6d08f", picture: 6, at: [-0.42, -0.09, 1.84, 2.19], text: "Shows rocks hidden in fog." },
-      { name: "Beacon Lamp", color: "#fff0b8", picture: 7, at: [-0.37, -0.12, 1.73, 2.24], text: "Burns through any fog, and dims when trouble waits at a destination." },
+      { name: "Tin Lamp", color: "#e0b04a", picture: 5, at: [-0.64, -0.07, 2.29, 2.13], text: "Lights one hex around you on a dark island." },
+      { name: "Storm Lamp", color: "#e6d08f", picture: 6, at: [-0.42, -0.09, 1.84, 2.19], text: "Lights two hexes around you on a dark island." },
+      { name: "Beacon Lamp", color: "#fff0b8", picture: 7, at: [-0.37, -0.12, 1.73, 2.24], text: "Lights three hexes around you on a dark island, and dims when trouble waits at a destination." },
     ] },
   { name: "Rope",        color: "#c2a878", picture: 47, at: [-0.15, -0.33, 3.43, 3.17], shape: ["###", "###", "..#"],
     text: "Strong and well-tied. Lowers the risk of injury on far-off ground ashore, and deep under water." },
@@ -215,14 +215,14 @@ const GROWN_HOLD = [
 // "findsCache" means there is a cache of supplies on every island, even while they are hurt. Nobody else ever finds one.
 // "savesShip" is the chance that they mend the whole hull when the ship is about to sink, once a voyage.
 // "pack" is the space someone has for carrying things on an island, drawn like the HOLD. Everything has to be able to go in an empty one
-// somewhere, so leave room for 3 across by 2 down, and for 2 across by 3 down. The most there is room to draw is 4 across and 3 down.
+// somewhere, so leave room for 3 across by 2 down, and for 2 across by 3 down. The most there is room to draw is 5 across and 3 down.
 const CREW = [
-  { name: "Marlow",  face: 0, pack: ["####", "####", ".###"], likes: "Spyglass", savesShip: 10, text: "Has sailed into the mist before. Won't discuss it." },
-  { name: "Pip",     face: 1, pack: ["####", "####", "##.."], likes: "Cannon",   savesFood: 30, text: "Ship's cook, on a first voyage. Far too cheerful about it." },
-  { name: "Sable",   face: 2, pack: ["###.", "####", ".###"], likes: "Lamp",     noHammock: true, text: "Never seems to sleep." },
-  { name: "Quill",   face: 3, pack: ["####", "####", ".##."], likes: "Lamp",     picksLocks: true, text: "Keeps a diary, and hides it." },
-  { name: "Bracken", face: 4, pack: ["####", "####", "###."], likes: "Hook",     savesPlanks: 15, text: "Can fix anything, slowly." },
-  { name: "Wren",    face: 5, pack: ["###", "###", "###"], likes: "Rope",     findsCache: true, text: "Hears things before anyone else does." },
+  { name: "Marlow",  face: 0, pack: ["#####", "#####", ".####"], likes: "Spyglass", savesShip: 10, text: "Has sailed into the mist before. Won't discuss it." },
+  { name: "Pip",     face: 1, pack: ["#####", "#####", "###.."], likes: "Cannon",   savesFood: 30, text: "Ship's cook, on a first voyage. Far too cheerful about it." },
+  { name: "Sable",   face: 2, pack: ["####.", "#####", ".####"], likes: "Lamp",     noHammock: true, text: "Never seems to sleep." },
+  { name: "Quill",   face: 3, pack: ["#####", "#####", ".###."], likes: "Lamp",     picksLocks: true, text: "Keeps a diary, and hides it." },
+  { name: "Bracken", face: 4, pack: ["#####", "#####", "####."], likes: "Hook",     savesPlanks: 15, text: "Can fix anything, slowly." },
+  { name: "Wren",    face: 5, pack: ["####", "####", "####"], likes: "Rope",     findsCache: true, text: "Hears things before anyone else does." },
 ];
 // People who can't be picked at the start, and are only ever met in a port. They have the same things as the CREW, and:
 // "lives" is how many hearts they have, if it isn't LIVES. "brings" lists what comes aboard with them, and leaves with them too.
@@ -230,9 +230,9 @@ const CREW = [
 // "upsets" means the rest of the crew can't stand them. See CHEER.
 // "haggles" is how many squares of a trader's goods they get you for nothing at every trade.
 const PORT_CREW = [
-  { name: "Rook",    face: 6, pack: ["####", "####", "####"], likes: "Grog",     lives: 3, brings: ["Plain Cutlass"], text: "Lost the eye in a fight. Won the fight." },
-  { name: "Zoltan",  face: 7, pack: ["###", "###", "###"], likes: "Parrot",   conjures: true, upsets: true, text: "A wizard, or so he says. When you are about to lose the voyage for want of Food or Water, he turns something in your hold into it. Nobody can stand him." },
-  { name: "Jasper",  face: 8, pack: [".###", "####", "###."], likes: "Doubloon", haggles: 2, text: "Could sell sand to an island. Traders always throw something in for him." },
+  { name: "Rook",    face: 6, pack: ["#####", "#####", "#####"], likes: "Grog",     lives: 3, brings: ["Plain Cutlass"], text: "Lost the eye in a fight. Won the fight." },
+  { name: "Zoltan",  face: 7, pack: ["####", "####", "####"], likes: "Parrot",   conjures: true, upsets: true, text: "A wizard, or so he says. When you are about to lose the voyage for want of Food or Water, he turns something in your hold into it. Nobody can stand him." },
+  { name: "Jasper",  face: 8, pack: [".####", "#####", "####."], likes: "Doubloon", haggles: 2, text: "Could sell sand to an island. Traders always throw something in for him." },
 ];
 // How many hearts everyone else has. Each injury takes one until they rest, and losing the last one kills them.
 const LIVES = 2;
@@ -305,8 +305,8 @@ const SPEECH = {
 // HINT_CHANCE is how often they give a hint, as a percentage, when something is wrong and when nothing is.
 const HINTS = [
   { text: "Barrels on islands hold food and water." },
-  { text: "Plain crates are the place to look for a Lockpick.", turnsUp: "Lockpick" },
-  { text: "Roped crates have Planks in them." },
+  { text: "Crates are the place to look for a Lockpick.", turnsUp: "Lockpick" },
+  { text: "Some crates have Planks in them." },
   { text: "A weapon makes it safer to go ashore." },
   { text: "The longer the walk, the bigger the risk." },
   { text: "Drop anchor, and the hurt will heal." },
@@ -318,11 +318,11 @@ const HINTS = [
   { text: "Traders will buy a Lamp, but never sell one.", offer: "Trade Post" },
   { text: "There's always a Lockpick in lost cargo.", offer: "Drifting Crates", turnsUp: "Lockpick" },
   { text: "Battles go badly without a Cannon.", offer: "Ship Battle" },
-  { text: "A Lamp shows what's hidden in a jungle.", offer: "Overgrown Island" },
+  { text: "A better Lamp lights more of a dark island.", carry: "Lamp" },
   { text: "Planks will get us over a ravine.", offer: "Overgrown Island" },
   { text: "There may be animals or Hops on that island.", offer: "Quiet Island" },
   { text: "There's a good Pump on most old wrecks.", offer: "Stranded Shipwreck" },
-  { text: "You can't see far on a foggy island.", offer: "Fogbound Island" },
+  { text: "Look in the buildings. The good things are inside." },
   { text: "Temples have altars. They like Relics.", offer: "Nameless Temple" },
   { text: "Only a happy crew can ignore the Sirens.", offer: "Sirens" },
   { text: "Ghosts trade fairly, but it always costs you.", offer: "Ghost Ship" },

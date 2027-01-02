@@ -19,9 +19,10 @@ const HEX = 36;                        // size of an island hex, from its middle
 const HEX_COLS = 15, HEX_ROWS = 9;     // the most hexes an island can cover
 const ISLAND_X = 288, ISLAND_Y = 81;   // middle of the island's first hex. The cards of whoever is ashore go on its left
 const SEA_X = 205;                     // the same across, for a dive
-const PACK_X = 4, PACK_Y = 40, PACK_HEAD = 41, PACK_EDGE = 5;     // the top-left of the first of those cards, the room for a face and a name, and the edge round the squares
-const PACK_HIGH = PACK_HEAD + 3 * CELL + PACK_EDGE + 4, PACK_WIDE = 4 * CELL + 2 * PACK_EDGE;
-const PACK_DOCK_X = 634, PACK_ROW = 4.5;     // back at the boat the cards go along the top of the cargo area, and anything loose goes below this row
+const PACK_X = 4, PACK_Y = 40, PACK_HEAD = 41, PACK_EDGE = 19;     // the top-left of the first of those cards, the room for a face and a name, and the edges beside the squares, for the curls
+const PACK_HIGH = PACK_HEAD + 3 * CELL + 9, PACK_WIDE = 5 * CELL + 2 * PACK_EDGE;
+const PACK_DOCK_X = 634, PACK_ROW = 4.5;     // back at the boat two cards go along the top of the cargo area, and anything loose goes below this row
+const THIRD_PACK = { dock: [-1, 3.5], shape: Array(5).fill("#######") };     // the squares to keep clear for a third card, which goes under the first
 const OPEN_CHEST_AT = [-0.21, -0.49, 3.43, 2.8];     // where the picture of an open Chest sits on its squares
 const PANEL = 14, PANEL_TOP = 44;      // the edge around the insides of an open box, and the room above for its name
 const LONG_MESSAGE = 220;                // a message with more letters than this is written smaller
@@ -127,6 +128,7 @@ function reset() {
   warned = false;
   shipSaved = false;
   pickedUp = [];
+  islesSeen = [];
   relicsFound = [];
   dudChests = 0;
   powers = [];
@@ -282,9 +284,9 @@ function unstow(piece) {
   const top = port ? PORT_ROW : packs.length ? PACK_ROW : phase !== "trade" ? 0 : piece.trader ? SHOP_ROW : OFFER_ROW;
   const bottom = phase === "trade" && piece.trader ? OFFER_ROW - 1 : phase === "dock" ? DOCK_FLOOR : DOCK_ROWS;
   const sameSide = pieces.filter(p => p !== piece && p.col === null &&
-    (phase !== "trade" || p.trader === piece.trader));
+    (phase !== "trade" || p.trader === piece.trader)), cards = packs.length > 2 ? [THIRD_PACK] : [];
   // Keep clear of anything floating in the water, if there is room.
-  piece.dock = adrift.length && freeSpot(piece, sameSide, top, ADRIFT_ROW) || freeSpot(piece, sameSide, top, bottom);
+  piece.dock = adrift.length && freeSpot(piece, [...sameSide, ...cards], top, ADRIFT_ROW) || freeSpot(piece, [...sameSide, ...cards], top, bottom);
   if (piece.dock) return;
 
   // Too crowded: lay this side out again. Try the biggest, the tallest, then the widest first, and then with no gaps at all.
@@ -294,7 +296,7 @@ function unstow(piece) {
     const placed = [];
     let fits = true;
     [...sameSide, piece].sort((a, b) => order(b) - order(a)).forEach(p => {
-      const spot = freeSpot(p, placed, top, bottom, gaps);
+      const spot = freeSpot(p, [...placed, ...cards], top, bottom, gaps);
       fits &&= Boolean(spot);
       // With no room left at all they overlap, but each one still shows.
       p.dock = spot || [Math.min(DOCK_COLS - wide(p), placed.length * 1.5 % DOCK_COLS), Math.max(top, bottom - high(p))];
@@ -412,6 +414,7 @@ function repair(piece, section) {
   if (!piece.shape.length) pieces = pieces.filter(p => p !== piece);
   const left = cells(piece.shape).length;
   const after = floodedSquares().length;
+  sound("hammer");
   say(((saver ? `${saver.name} makes the repair without using any ${piece.item.name}.` : "") +
     ` Squares repaired: ${section.length}. ${piece.item.name} left: ${left || "none"}.` +
     (after === before ? "" : after ? " Some of the water drains away." : " The water drains away.")).trim());
@@ -491,7 +494,9 @@ function takeBlow(kinds) {
 }
 
 function damageHull(kinds) {
+  const before = broken.length;
   kinds.forEach(kind => broken.push(...pickSection(kind)));
+  if (broken.length > before) sound(broken.length - before > 2 ? "big break" : "small break", { after: 0.9 });
   const loose = pieces.filter(p => onDeck(p) &&
     cells(p.shape).some(([c, r]) => isBroken(p.col + c, p.row + r)));
   loose.forEach(unstow);
@@ -675,6 +680,7 @@ function unlock(chest, lockpick) {
   if (!lockpick && !person) return;
   pieces = pieces.filter(p => p !== lockpick);
   chest.unlocked = true;
+  sound("lock");
   if (phase === "choose") keptOffers = offers;    // come back to the same choices afterwards
   phase = "stow";
   unstow(chest);
@@ -956,6 +962,7 @@ function setSail() {
     newcomer = null;
   }
 
+  if (phase === "dock") sound("creak");
   if (port) leavePort();
   const left = pieces.filter(p => !inHold(p));
   pieces = pieces.filter(inHold);
@@ -1001,14 +1008,16 @@ function putInside(box, piece, [col, row]) {
 
 // Where the insides of a box are drawn: the top-left of its grid, on the right of the board. A pack is on its owner's card.
 function boxCorner(box) {
+  if (box.room) { const [x, y] = roomCorner(box), [left, top] = ROOMS[box.room].at; return [x + 2 * left, y + 2 * top]; }
   const { item: { grid: [across, down] }, person } = box;
   if (person) { const [x, y, wide] = packCard(box); return [x + (wide - across * CELL) / 2, y + PACK_HEAD]; }
-  return [DOCK_X + (DOCK_COLS - across) * CELL / 2, 510 - down * CELL];
+  return [DOCK_X + (DOCK_COLS - across) * CELL / (packs.length > 2 && !island ? 1 : 2), 510 - down * CELL];     // over to the right if there is a third card
 }
 
 // Is this point on the panel that shows the insides of the open box?
 function overPanel(x, y) {
   if (!openBox) return false;
+  if (openBox.room) { const [x0, y0] = roomCorner(openBox); return x > x0 - 7 && x < x0 + ROOM_SIZE[0] + 7 && y > y0 - 7 && y < y0 + ROOM_SIZE[1] + 7; }
   const [left, top] = boxCorner(openBox), [across, down] = openBox.item.grid;
   return x > left - PANEL && x < left + across * CELL + PANEL && y > top - PANEL_TOP && y < top + down * CELL + PANEL;
 }
@@ -1069,10 +1078,10 @@ function inReach(box, piece) {
   return !island || !piece.box || hexKey(whereIs(box)) === hexKey(whereIs(piece.box));
 }
 
-// Where a pack's card is on the board: its left, its top and how wide it is.
+// Where a pack's card is on the board: its left, its top and how wide it is. Ashore they go down the side, and at the boat in rows of two.
 function packCard(pack) {
-  const i = packs.indexOf(pack), wide = ({ item }) => island ? PACK_WIDE : Math.max(3, item.grid[0]) * CELL + 2 * PACK_EDGE;
-  return island ? [PACK_X, PACK_Y + i * (PACK_HIGH + 3), PACK_WIDE] : [PACK_DOCK_X + packs.slice(0, i).reduce((sum, other) => sum + wide(other) + 5, 0), PACK_Y, wide(pack)];
+  const i = packs.indexOf(pack), [across, down] = island ? [0, i] : [i % 2, Math.floor(i / 2)];
+  return [(island ? PACK_X : PACK_DOCK_X) + across * (PACK_WIDE + 5), PACK_Y + down * (PACK_HIGH + 3), PACK_WIDE];
 }
 
 function packUnder(x, y) {
@@ -1086,6 +1095,8 @@ function pickUp(person, found) {
     pieces.push(piece);
     const spot = roomInside(packOf(person), piece);
     if (spot) { putInside(packOf(person), piece, spot); return; }
+    const room = island.isle && roomAt(hex), floor = room && room.entered && roomInside(room, piece);
+    if (floor) { putInside(room, piece, floor); left.push(piece); return; }
     const pile = pileAt(hex) || makePile(hex);
     if (!island.piles.includes(pile)) island.piles.push(pile);
     while (!roomInside(pile, piece)) { pile.rows = [...pile.rows, pile.rows[0]]; pile.item.grid[1]++; }
@@ -1106,8 +1117,10 @@ function whyNot(box, piece) {
 
 // Show what is on the ground beside whoever is selected, if anything is.
 function lookDown() {
-  const pile = island.selected && pileAt(island.places.get(island.selected));
-  openBox = pile && inside(pile).length ? pile : null;
+  const hex = island.selected && island.places.get(island.selected), pile = hex && pileAt(hex), room = hex && island.isle && roomAt(hex);
+  // If there is a room and a pile in the same place, looking again shows the other one.
+  const here = [room && room.entered && room, pile && inside(pile).length && pile].filter(Boolean);
+  openBox = island.looked = here[(here.indexOf(island.looked) + 1) % here.length] || null;
 }
 
 // Someone isn't coming back, and neither is anything they had on them. Returns what to tell the player.
@@ -1141,6 +1154,7 @@ function toolsAboard() {
 const BRIDGE_COST = 1000;
 function stepCost(spot, { hook, planks }) {
   if (!spot || spot.shark) return Infinity;
+  if (spot.wild) return Infinity;        // thick jungle, and the sides of a volcano
   if (spot.unseen) return 1;             // the crew assume that ground hidden by fog is clear
   if (spot.ravine && !spot.bridged) return hook >= 3 ? 1 : planks ? BRIDGE_COST : Infinity;
   if (spot.rock) return hook >= 2 ? 1 : hook ? ROCK_RISK : Infinity;
@@ -1159,7 +1173,7 @@ function explore(land, start, tools = {}) {
     if (found.get(hexKey(here.hex)) !== here) continue;    // a cheaper way here was found since
     for (const next of neighbours(here.hex)) {
       const key = hexKey(next);
-      const steps = here.steps + stepCost(land.get(key), tools);
+      const steps = here.steps + (canStep(land.get(hexKey(here.hex)), land.get(key)) ? stepCost(land.get(key), tools) : Infinity);
       if (steps === Infinity || (found.has(key) && found.get(key).steps <= steps)) continue;
       const entry = { hex: next, before: here.hex, steps };
       found.set(key, entry);
@@ -1253,6 +1267,7 @@ function makeAltar(land, start) {
 }
 
 function isFire(hex) {
+  if (island.fires) return island.fires.some(fire => hexKey(fire.hex) === hexKey(hex));
   return Boolean(island.fire) && hexKey(island.fire) === hexKey(hex);
 }
 
@@ -1325,11 +1340,15 @@ function reveal(hex) {
   });
 }
 
-// At night nobody can see further than their own feet, or the hexes around them with a Lamp aboard. As they move on, it gets
+// At night nobody can see further than their own feet, or the hexes around them with a Lamp aboard: one hex further for each quality of it. As they move on, it gets
 // dark again behind them. This works like fog, but it has to be done again whenever somebody moves.
 function inSight(hex) {
-  return hexDistance(hex, island.places.get(island.selected) || island.start) <= (aboard("Lamp") ? 1 : 0);
+  if (island.isle && isLit(hex)) return true;     // there is a fire there, or a lit window
+  return hexDistance(hex, island.places.get(island.selected) || island.start) <= (aboard("Lamp") ? lampReach() : 0);
 }
+
+// How many hexes the best Lamp aboard lights up. On the old islands, which only the checks still use, it is always one.
+const lampReach = () => island.isle ? levelOf("Lamp") : 1;
 
 function lookAround() {
   if (AREAS[area].night) island.land.forEach(spot => { spot.unseen = !inSight(spot.hex); });
@@ -1425,6 +1444,7 @@ function spotFinds(spot) {
 }
 
 function openIsland(event, news) {
+  if (event.isle) { openIsle(event, news); return; }
   phase = "island";
   const spotter = crew.find(person => person.findsCache);
   if (spotter) news += `${spotter.name} spots a cache of supplies! `;
@@ -1477,7 +1497,7 @@ function fittest() {
 }
 
 function selectCrew(person) {
-  if (island && !island.party.includes(person)) return;     // they stayed aboard
+  if (island && (!island.party.includes(person) || island.walking)) return;     // they stayed aboard, or someone is on the way
   (island || dive).selected = person;
   if (island) { island.route = null; lookAround(); lookDown(); }
   else dive.plan = [];
@@ -1502,7 +1522,7 @@ function bridgesNeeded(route) {
 
 // Show the route to a hex. Choosing the same hex again sends them, unless it would use up Planks.
 function chooseHex(hex) {
-  if (!island.selected) return;
+  if (!island.selected || island.walking) return;
   const { route } = island;
   if (route && hexKey(route[route.length - 1]) === hexKey(hex)) {
     if (!bridgesNeeded(route).length) sendCrew();
@@ -1595,6 +1615,7 @@ function harm(person, how) {
 }
 
 function sendCrew() {
+  if (!island.route || island.walking || walkFirst(sendCrew)) return;
   const { selected: person, places } = island;
   const planned = island.route.length;
   const route = island.route = walk(island.route);
@@ -1602,8 +1623,9 @@ function sendCrew() {
   bridgesNeeded(route).forEach(spot => {
     spot.bridged = true;                 // the bridge stays for the rest of the visit
     useUp("Planks");
+    if (island.isle) layBridge(spot);
   });
-  if (Math.random() * 100 < danger) {
+  if ((island.fate ?? Math.random() * 100) < danger) {
     if (!harmAshore(person, "gets hurt on the way and is carried back to the boat")) return;
     if (island.party.every(one => island.out.includes(one))) {     // nobody is left who can go on
       leaveIsland(`${said} `);
@@ -1616,6 +1638,7 @@ function sendCrew() {
     const opened = chestsOn(route);
     const earned = opened.reduce((sum, chest) => sum + chestPoints(chest, person), 0);
     points.chests += earned;
+    if (opened.some(chest => /crate|barrel/i.test(chest.labels || ""))) sound("smash");
     opened.forEach(chest => { chest.open = true; if (chest.pickup) pickedUp.push(chest.pickup); });
     const items = opened.flatMap(chest => chest.items);
     const crossed = island.fields.filter(field => !field.crossed && route.some(hex => fieldAt(hex) === field));
@@ -1624,8 +1647,9 @@ function sendCrew() {
     say((route.length < planned ? `${person.name} finds the way blocked in the ${AREAS[area].night ? "dark" : "fog"}, and stops there.` : `${person.name} makes it safely.`) + (items.length ? ` Found: ${items.map(foundName).join(", ")}. +${earned} points.` : "") +
       crossed.map(({ kind, found }) => ` Crossed the ${kind.name}: ${found[0]}${found.length > 1 ? ` x${found.length}` : ""}.`).join("") +
       tamed + (left.length ? ` No room for: ${names(left)}. Drag things about to choose what to take.` : "") + (fireOn(route) ? sitByFire() : "") +
-      (route.length && isAltar(end) ? useAltar(person) : ""));
+      (island.isle && route.length ? enterRoom(person, end) : "") + (route.length && isAltar(end) ? useAltar(person) : ""));
   }
+  if (island.isle) tidyIsle();
   island.route = null;
   if (island.event.island.shifts) { shiftRocks(); if (island.event.island.fog) lightFog(); }
   lookAround();
@@ -1651,9 +1675,10 @@ function harmAshore(person, how) {
 
 // Someone walks up to the parrot along a route. It either comes along or flies away. Returns what to tell the player.
 function meetParrots(route, tamed) {
-  return parrotsOn(route).map(() => {
+  return parrotsOn(route).map(hex => {
     island.flown = true;
-    if (Math.random() * 100 >= TAME_CHANCE) return " The parrot looks them up and down, and flies away.";
+    (island.perches || []).filter(perch => hexKey(perch.hex) === hexKey(hex)).forEach(perch => { perch.flown = true; });
+    if (tamed.length || Math.random() * 100 >= TAME_CHANCE) return " The parrot looks them up and down, and flies away.";
     tamed.push("Parrot");
     return " The parrot hops onto their shoulder, and won't get off. You have tamed a Parrot!";
   }).join("");
@@ -1667,13 +1692,14 @@ function fieldFinds({ gives }) {
 
 // Everyone walks back to the boat, which is as risky as any other walk, and what they are carrying waits there to be stowed.
 function leaveIsland(news = "") {
+  if (island.walking) return;
   for (const person of away()) {
     if (Math.random() * 100 >= routeRisk(wayBack(person))) continue;
     if (!harmAshore(person, "gets hurt on the way back")) return;
     news += `${said} `;
   }
-  const { loot, piles } = island;
-  pieces = pieces.filter(p => !piles.includes(p.box));
+  const { loot, piles, rooms = [] } = island;
+  pieces = pieces.filter(p => !piles.includes(p.box) && !rooms.includes(p.box));
   if (!packs.some(pack => inside(pack).length)) packs = [];     // there is nothing to show
   island = openBox = null;
   bringBack(loot, news);
@@ -2036,6 +2062,7 @@ function closeTrade() {
   pieces = pieces.filter(inHold);
   openBox = null;
   pieces.forEach(p => { p.trader = false; });
+  if (taking.length) sound("trade");
   const swapped = !taking.length ? "" : giving.length ? `Traded ${names(giving)} for ${names(taking)}. ` : `${crew.find(person => person.haggles).name} talks them into giving you ${names(taking)} for nothing. `;
   phase = "stow";
   const cursed = taking.length && trading.curse;
@@ -2295,6 +2322,7 @@ function travel() {
   const next = nextArea();
   if (phase !== "choose" || !next || missingFor(next).length) return;
   enterNext();
+  sound("creak");
   say(`You leave ${AREAS[area - 1].name.toLowerCase()} behind and sail into ${next.name.toLowerCase()}. ${nextLeg()}`);
   draw();
 }
@@ -2332,6 +2360,7 @@ function shownRisk(event) {
 
 // A copy of an event with its blanks filled in, such as {ship}. See EVENTS in data.js.
 function giveName(event) {
+  if (event.island && newIslands) return giveIsle(event);
   const words = { ship: `${pickRandom(SHIP_FIRST)} ${pickRandom(SHIP_SECOND)}`, fate: pickRandom(SHIP_FATES), name: pickRandom(event.names || [event.name]) };
   const fill = text => text.replace(/\{(\w+)\}/g, (blank, word) => words[word] || blank);
   return { ...event, title: fill(event.called || event.name), text: fill(event.text) };
@@ -2398,6 +2427,7 @@ function visit(event) {
     twin = null;
   }
   visited.push(kindOf(event));
+  sound("creak");
   stops++;
   areaStops++;
   distance += AREAS[area].distance * (hasPower("Whispering Bell") ? BELL_BOOST : 1);
@@ -2446,6 +2476,9 @@ function visit(event) {
   const boost = isBoosted(event) ? event.boost.text + " " : "";
   if (boost && event.boost.uses) useUp(event.boost.uses);
   if (boost && event.boost.needs.includes("Cannon")) flourish("cannon", pieces.find(p => p.item.name === "Cannon" && onDeck(p) && !p.trader), 1, 0);     // out of its mouth
+  if (boost && event.boost.needs.includes("Cannon")) sound("cannon", { after: 0.3 });
+  if (outcome.damage?.includes("cannonball")) sound("struck", { after: 0.8 });
+  if (kindOf(event) === "Sea Creature") sound("roar", { after: 0.2 });
   const brokenBefore = broken.length;
   const saved = takeBlow(damage), loose = damageHull(damage);
   const taken = outcome.grab ? grabItem() : "";
@@ -2494,6 +2527,7 @@ function setAdrift(finds, { adrift: chance, empties = 0, sure }) {
 function openContainer(box) {
   if (box.opened || phase !== "stow") return;
   box.opened = true;
+  sound("open");
   if (box.item) addCargo(box.item);
   say(`You open the ${box.kind.name}. ${box.item ? `Found: ${foundName(box.item)}. Stow what you can before you sail on.` : pickRandom(EMPTY_TEXT)}`);
   draw();
@@ -2598,13 +2632,14 @@ function showTip(piece) {
 }
 
 // Show the crew to pick from or the two destinations, and set up the main button.
+let dealt = null;                      // the places on offer the last time the cards were drawn
 function drawChoices() {
   const box = document.getElementById("choices");
   const sail = document.getElementById("sail");
   const back = island && away().length ? `Back to the boat: ${Math.round(returnRisk())}% chance someone gets hurt` : "Back to the boat";
   const labels = { crew: "Take them aboard", dock: "Set sail", island: back, dive: "Finish diving" };
   sail.hidden = phase === "choose" || phase === "over";
-  sail.disabled = phase === "crew" && crew.length < CREW_SIZE;
+  sail.disabled = phase === "crew" && crew.length < CREW_SIZE || Boolean(island && island.walking);
   sail.textContent = labels[phase] || (phase === "trade" && deal().taking.length ? "Trade and sail on" : "Sail on");
 
   const picking = phase === "crew";
@@ -2622,6 +2657,8 @@ function drawChoices() {
   box.className = picking ? "crew" : next ? "three" : "";
   const shown = picking ? CREW : offers;
   if (box.shown !== shown || box.next !== next || box.holes !== broken.length) {
+    if (!picking && dealt !== offers) sound("cards");     // only for new ones, and not when a box has been closed
+    dealt = offers;
     box.shown = shown;
     box.next = next;
     box.holes = broken.length;
@@ -2665,7 +2702,7 @@ function drawParty() {
   if (drinkable) drink.textContent = `Share the ${drinkable.makes}`;
   party.hidden = phase === "crew" || !crew.length || Boolean(island);     // on an island they are on cards on the board instead
   party.classList.toggle("swap", Boolean(port && port.chosen));
-  send.hidden = !(island && island.route) && !(dive && dive.plan.length);
+  send.hidden = !(island && island.route && !island.walking) && !(dive && dive.plan.length);
   if (party.shown !== crew) {
     party.shown = crew;
     party.replaceChildren(...crew.map(person => {
@@ -2884,11 +2921,13 @@ function nameForm() {
 }
 
 function hexCentre([c, r]) {
+  if (island && island.isle) return isleCentre([c, r]);
   return [(dive ? SEA_X : ISLAND_X) + Math.sqrt(3) * HEX * (c + (r % 2) / 2), ISLAND_Y + 1.5 * HEX * r];
 }
 
 // The land hex under a point, if any.
 function hexAt(x, y) {
+  if (island.isle) return isleHexAt(x, y);
   const distance = ({ hex }) => { const [hx, hy] = hexCentre(hex); return Math.hypot(hx - x, hy - y); };
   const nearest = [...island.land.values()].sort((a, b) => distance(a) - distance(b))[0];
   return distance(nearest) < HEX ? nearest.hex : null;
@@ -2992,6 +3031,7 @@ function isPerch(hex) {
 
 // The hexes of a route where there is a parrot to be seen: one at most, and none once it has gone.
 function parrotsOn(route) {
+  if (island.perches) return route.filter(hex => island.perches.some(perch => !perch.flown && hexKey(perch.hex) === hexKey(hex)));
   return route.filter(hex => isPerch(hex) && !island.flown && !island.land.get(hexKey(hex)).unseen);
 }
 
@@ -3072,6 +3112,7 @@ function drawGlow(spots) {
 }
 
 function drawIsland() {
+  if (island.isle) { drawIsle(); return; }
   const night = Boolean(AREAS[area].night), spots = [...island.land.values()].filter(spot => !night || !spot.unseen), onRoute = (island.route || []).map(hexCentre);
   const write = (text, x, y, size, color) => {
     ctx.font = `bold ${size}px ${FONT}`;
@@ -3166,7 +3207,7 @@ function drawPacks() {
     const { person, rows } = pack, [x, y, wide] = packCard(pack), [left, top] = boxCorner(pack), picked = Boolean(island) && island.selected === person;
     if (typeof drawCard === "function") {
       const key = `${wide} ${picked}`;
-      if (!packPaper.has(key)) packPaper.set(key, drawCard(Math.round(wide / 2), Math.round(PACK_HIGH / 2), { ...CARD_LOOKS[picked ? "picked" : "crew"], frame: "trim" }, "pack"));
+      if (!packPaper.has(key)) packPaper.set(key, drawCard(Math.round(wide / 2), Math.round(PACK_HIGH / 2), PANEL_LOOKS[picked ? "chosen" : "crew"], "pack"));
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(packPaper.get(key), x, y, wide, PACK_HIGH);
     } else {
@@ -3174,15 +3215,15 @@ function drawPacks() {
       ctx.fillRect(x, y, wide, PACK_HIGH);
     }
     ctx.fillStyle = INK;
-    ctx.fillRect(x + 5, y + 5, 34, 34);
+    ctx.fillRect(x + 21, y + 6, 34, 34);     // in from the curl in the corner
     ctx.fillStyle = "#2d5f73";
-    ctx.fillRect(x + 6, y + 6, 32, 32);
-    if (ready(faces)) ctx.drawImage(faces, person.face * 32, 0, 32, 32, x + 6, y + 6, 32, 32);
-    const write = (text, size, down, color) => { ctx.font = `bold ${size}px ${FONT}`; ctx.fillStyle = color; ctx.fillText(text, x + 45, y + down); };
+    ctx.fillRect(x + 22, y + 7, 32, 32);
+    if (ready(faces)) ctx.drawImage(faces, person.face * 32, 0, 32, 32, x + 22, y + 7, 32, 32);
+    const write = (text, size, down, color) => { ctx.font = `bold ${size}px ${FONT}`; ctx.fillStyle = color; ctx.fillText(text, x + 61, y + down); };
     ctx.textAlign = "left";
     ctx.textBaseline = "alphabetic";
-    write(person.name, 26, 21, INK);
-    write("\u2665".repeat((person.lives || LIVES) - person.hurt) + "\u2661".repeat(person.hurt), 20, 37, "#b3261e");
+    write(person.name, 26, 23, INK);
+    write("\u2665".repeat((person.lives || LIVES) - person.hurt) + "\u2661".repeat(person.hurt), 20, 38, "#b3261e");
     cells(rows).forEach(([c, r]) => square(left + c * CELL, top + r * CELL, picked ? "#b98a3c" : "#bfa67c"));
     inside(pack).forEach(p => { if (!drag || p !== drag.piece) drawPiece(p); });
   });
@@ -3748,6 +3789,7 @@ function drawSide(over) {
 
 // The insides of the open box, on a panel of its own.
 function drawOpenBox() {
+  if (openBox.room) { drawRoom(openBox); return; }
   const [x, y] = boxCorner(openBox), [across, down] = openBox.item.grid;
   const wide = across * CELL + 2 * PANEL, high = down * CELL + PANEL + PANEL_TOP;
   [[INK, 7], ["#d9a441", 3], ["#33222a", 0]].forEach(([color, edge]) => {
@@ -3810,6 +3852,7 @@ function drawPicture(number, x, y, size) {
 
 function draw() {
   if (openBox && (openBox.hex ? !island : !pieces.includes(openBox) || island || dive || phase === "over")) openBox = null;
+  soundOfBox();
   Object.assign(document.body.dataset, { area, phase, view: island ? "island" : dive ? "dive" : "boat" });     // for style.css and scene.js
   if (!island && !dive) flourishes.splice(0).forEach(args => burst(...args));
   ctx.clearRect(0, 0, BOARD_W, BOARD_H);
@@ -3922,10 +3965,30 @@ function waterline() {
   return box.top + box.height * (island ? 0.02 : dive ? 0.155 : 0.262);
 }
 
+// Play a sound, if sounds.js is there to. The names are in KINDS there.
+function sound(kind, options) {
+  if (window.sounds) window.sounds.play(kind, options);
+}
+
+// The sound of picking an item up, or of putting it down.
+function soundOf(piece, up) {
+  if (window.sounds) sound(up ? window.sounds.liftOf(piece) : `put ${window.sounds.madeOf(piece)}`);
+}
+
+// A lid or a door, whenever a box has been opened or closed since the last time. Things lying on the ground make no noise.
+let heardBox = null;
+function soundOfBox() {
+  if (openBox === heardBox) return;
+  const before = heardBox;
+  heardBox = openBox;
+  if (openBox) { if (!openBox.hex || openBox.room) sound(openBox.room ? "door" : "open", { after: openBox.unlocked && before !== openBox ? 0.2 : 0 }); }
+  else if (!before.hex && pieces.includes(before)) sound("close");
+}
+
 // A little splash or puff at a point on the board, if effects.js is there to draw it.
-function burst(kind, x, y) {
+function burst(kind, x, y, colors) {
   const box = canvas.getBoundingClientRect();
-  if (window.effects) window.effects.burst(kind, box.left + x * box.width / BOARD_W, box.top + y * box.height / BOARD_H);
+  if (window.effects) window.effects.burst(kind, box.left + x * box.width / BOARD_W, box.top + y * box.height / BOARD_H, colors);
 }
 
 // The same from an item on the deck, as soon as the boat is in view. "across" and "down" are how far over it, from 0 to 1.
@@ -4005,14 +4068,15 @@ function pieceUnder(x, y) {
 }
 
 canvas.addEventListener("pointerdown", e => {
-  if (e.button !== 0 || drag || phase === "over") return;
+  if (e.button !== 0 || drag || phase === "over" || island && island.walking) return;
   const [x, y] = mouse(e);
+  if (island && overRoomClose(x, y)) { openBox = null; draw(); return; }
   if (island && !pieceUnder(x, y)) {
     const pack = packUnder(x, y), hex = hexAt(x, y);
     if (overPanel(x, y)) return;
     openBox = null;     // clicking anywhere else closes it
     if (pack) selectCrew(pack.person);
-    else if (hex && island.selected && pileAt(hex) && hexKey(hex) === hexKey(island.places.get(island.selected))) { island.route = null; lookDown(); draw(); }
+    else if (hex && island.selected && (pileAt(hex) || island.isle && roomAt(hex)) && hexKey(hex) === hexKey(island.places.get(island.selected))) { island.route = null; lookDown(); draw(); }
     else if (hex) chooseHex(hex);
     else draw();
     return;
@@ -4048,11 +4112,17 @@ canvas.addEventListener("pointerdown", e => {
 canvas.addEventListener("pointermove", e => {
   if (!drag) {
     showTip(dive ? null : pieceUnder(...mouse(e)));
+    if (island && island.isle) { if (e.pointerType !== "touch") hoverIsle(...mouse(e)); return; }
     canvas.style.cursor = dive && findAt(...mouse(e)) ? "pointer" : "";
     return;
   }
   [drag.x, drag.y] = mouse(e);
   drag.at = [e.clientX, e.clientY];
+  if (!drag.moved && Math.hypot(drag.x - drag.startX, drag.y - drag.startY) >= drag.slack) { drag.moved = true; soundOf(drag.piece, true); }
+  // It bumps across the deck, one square at a time.
+  const over = island ? "" : target().join();
+  if (drag.moved && over !== drag.over && drag.over !== undefined && cells(drag.piece.shape).some(([c, r]) => inHull(target()[0] + c, target()[1] + r))) sound("shuffle");
+  drag.over = over;
   draw();
 });
 
@@ -4086,12 +4156,15 @@ canvas.addEventListener("pointerup", () => {
   if (person) {
     giveMedicine(piece, person);
   } else if (overSide()) {
-    if (!["Parrot", "Ship's Cat"].includes(piece.item.name)) burst("overboard", drag.x, SIDE_Y + CELL / 2);     // those two don't get wet
+    if (!["Parrot", "Ship's Cat"].includes(piece.item.name)) { burst("overboard", drag.x, SIDE_Y + CELL / 2); sound(piece.item.points ? "put coin" : "splash"); }     // those two don't get wet
     throwOver(piece);
   } else if (chest) {
     unlock(chest, piece);
   } else if (into) {
     if (into.spot) putInside(into.box, piece, into.spot);
+    if (into.spot) soundOf(piece);
+    else sound("nope");
+    if (into.spot) { /* it went in */ }
     else if (into.box.rows) say(whyNot(into.box, piece));
     else say(into.box.unlocked && !takes(into.box, piece) ? "Things only come out of a Chest. Nothing goes back in." : takes(into.box, piece) ? `The ${looksOf(piece).name} won't fit there.` : `That can't go in there. The ${looksOf(into.box).name} takes ${holdsWhat(into.box)}.`);
   } else if (island) {
@@ -4100,11 +4173,14 @@ canvas.addEventListener("pointerup", () => {
     repair(piece, mend);
   } else if (fits(piece, col, row)) {
     piece.col = col; piece.row = row; piece.box = null;
+    soundOf(piece);
     const [kind, down] = LANDINGS[piece.item.name] || [];
     if (kind) burst(kind, HOLD_X + (col + piece.shape[0].length / 2) * CELL, HOLD_Y + (row + down * piece.shape.length) * CELL + 4);
   } else if (phase !== "choose" && piece.col !== null && drag.x > DOCK_X - CELL / 2) {
     unstow(piece);                       // back to the cargo area
-  }                                      // anywhere else: it returns to where it was
+    soundOf(piece);
+  } else if (cells(piece.shape).some(([c, r]) => inHull(col + c, row + r))) sound("nope");
+  // Anywhere else, it returns to where it was.
   if (openBox && openBox.unlocked && !pieces.some(p => p.box === openBox)) {
     pieces = pieces.filter(p => p !== openBox);     // an empty Chest is no use to anyone
     openBox = null;

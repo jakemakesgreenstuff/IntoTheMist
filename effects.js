@@ -26,6 +26,12 @@
     sparkle:   { many: 9, up: [10, 34], out: 24, fall: 40, lasts: 0.9, spread: 12, colors: ["#ffe08a", "#f5c55a", "#fff6d6"] },
     flour:     { many: 6, up: [4, 10], out: 16, fall: 14, lasts: 0.5, spread: 6, colors: ["#e9dcc0", "#cdb891", "#f7efdc"] },
     feather:   { many: 1, up: [-9, -7], out: 1, fall: 0, sway: 6, lasts: 3, dot: [3, 1], colors: ["#e0433a"] },
+    sand:      { many: 9, up: [13, 30], out: 14, fall: 110, lasts: 0.55, spread: 3, colors: ["#fbf0cf", "#c9a566"] },
+    grass:     { many: 8, up: [16, 32], out: 13, fall: 52, sway: 3, lasts: 0.85, spread: 4, dot: [1, 2], colors: ["#7cc552", "#2f7d3a"] },
+    leaf:      { many: 7, up: [6, 18], out: 10, fall: 20, sway: 5, lasts: 1.2, spread: 5, dot: [2, 1], colors: ["#7cc552", "#2f7d3a"] },
+    rock:      { many: 6, up: [14, 30], out: 14, fall: 140, lasts: 0.55, spread: 3, dot: [2, 1], colors: ["#b9b4ac", "#5f5a58"] },
+    feathers:  { many: 4, up: [5, 12], out: 7, fall: 7, sway: 5, lasts: 1.5, spread: 3, dot: [2, 1], colors: ["#ffffff", "#e8ddc8"] },
+    step:      { many: 3, up: [6, 13], out: 9, fall: 60, lasts: 0.4, spread: 3, colors: ["#fbf0cf", "#c9a566"] },
     drip:      { many: 3, up: [8, 17], out: 6, fall: 70, lasts: 0.5, colors: ["#8fd6f2", "#4f9ed0", "#d9f4ff"] },
   };
   let bits = [], rings = [], before = 0, size = 2;
@@ -75,6 +81,10 @@
     if (dive) return wet && !(target === canvas && findAt(x, y)) ? "bubbles" : null;
     if (target === canvas) {
       if (packUnder(x, y)) return null;
+      if (island?.isle) {
+        if (openBox && overPanel(x, y) || pieceUnder(x, y)) return null;
+        return ISLES.under(x / 2, y / 2)?.what || null;
+      }
       if (island) {
         const hex = hexAt(x, y);
         if (hex && island.land.has(hexKey(hex))) return null;
@@ -225,7 +235,8 @@
   // The game hears about a click first, so by now it has picked up whatever was there.
   document.addEventListener("pointerdown", e => {
     const kind = e.button === 0 && burstAt(e.target, e.clientX, e.clientY);
-    if (kind) { fling(kind, e.clientX, e.clientY); return; }
+    if (kind === "sea" || kind === "bubbles") sound(kind === "sea" ? "splash" : "leak", { loud: 0.6 });
+    if (kind) { const [x, y] = mouse(e); fling(kind, e.clientX, e.clientY, e.target === canvas && island?.isle && ISLES.under(x / 2, y / 2)?.colors); return; }
     const colors = e.button === 0 && e.target.closest && paperAt(e.target);
     if (colors) fling("paper", e.clientX, e.clientY, colors);
   });
