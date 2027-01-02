@@ -102,6 +102,12 @@ details p { white-space: normal; margin: calc(10 * var(--u)) 0; }
 #choices.three button.rest strong { font-size: calc(24 * var(--u)); }
 #choices button.rest strong, #choices button.rest > span:not(.symbol) { padding-right: calc(72 * var(--u)); }
 #choices button:disabled { opacity: 0.75; cursor: default; }
+/* Medicine on its way to one of the crew, and the ones who could do with it. */
+#carried { position: fixed; z-index: 10; pointer-events: none; }
+#carried[hidden] { display: none; }
+#party .needs { filter: drop-shadow(0 0 calc(5 * var(--u)) #7fe08a); }
+#party .over { filter: brightness(1.15) drop-shadow(0 0 calc(9 * var(--u)) #b6ffbd); }
+
 /* A stop that waits until you face it. */
 #choices button.threat { color: #fff1dc; }
 #choices button.threat em { color: #ffd98e; }

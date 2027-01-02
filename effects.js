@@ -74,6 +74,7 @@
     const [x, y] = mouse({ clientX, clientY }), wet = clientY > waterline();
     if (dive) return wet && !(target === canvas && findAt(x, y)) ? "bubbles" : null;
     if (target === canvas) {
+      if (packUnder(x, y)) return null;
       if (island) {
         const hex = hexAt(x, y);
         if (hex && island.land.has(hexKey(hex))) return null;
