@@ -2801,8 +2801,8 @@ function checkDives() {
   check("Everything on a wreck can be brought up in one breath without a Hook", () => {
     for (const event of EVENTS.filter(e => e.dive)) {
       for (let i = 0; i < 60; i++) {
-        const extra = ["Relic", "Relic", "Food"].slice(0, i % 4);     // bonus finds need room too
-        const { water, finds } = makeWreck({ ...event.dive, loot: [...event.dive.loot, ...extra] });
+        const look = Object.keys(WRECK_SPOTS)[i % 5], extra = ["Relic", "Relic", "Food"].slice(0, i % 4);     // bonus finds need room too
+        const { water, finds } = makeWreck({ ...event.dive, look, loot: [...event.dive.loot, ...extra] });
         if (finds.length !== event.dive.loot.length + extra.length + (event.dive.empties || 0) + (event.dive.lying || []).length + (event.dive.hidden ? 1 : 0) + (event.dive.strange ? 1 : 0)) return "something is missing";
         if (repeated(finds.map(find => hexKey(find.hex))).length) return "two things are in the same place";
         for (const { hex } of finds) {
@@ -2812,6 +2812,31 @@ function checkDives() {
       }
     }
     return true;
+  });
+  check("Every kind of wreck has its own picture, and things only lie where that wreck is", () => {
+    sailWith();
+    plainWreck();
+    if (WRECKS.kinds.slice().sort().join() !== Object.keys(WRECK_SPOTS).sort().join()) return "the pictures and the places don't match";
+    for (const look of WRECKS.kinds) {
+      const picture = WRECKS.paint(look, 1).getContext("2d"), water = makeSea(look);
+      if (!Object.keys(WRECK_ROWS).every(place => spotsOf(look, place).every(hex => water.has(hexKey(hex))))) return `${look}: something would lie outside the water`;
+      for (const place of Object.keys(WRECK_ROWS)) for (const hex of spotsOf(look, place)) {
+        // At least a little of the picture has to be behind or right under it.
+        const [x, y] = hexCentre(hex).map(v => Math.round(v / 2)), dots = picture.getImageData(x - 12, y - 12, 24, 27).data;
+        let filled = 0;
+        for (let i = 3; i < dots.length; i += 4) if (dots[i]) filled++;
+        if (filled < 24 * 27 * 0.2) return `${look}: ${place} ${hex} floats in open water`;
+      }
+    }
+    return true;
+  });
+  check("The black warship is only in the storm, and the same wreck never comes twice in a row", () => {
+    sailWith();
+    const looks = where => { area = where; return Array.from({ length: 40 }, pickLook); }, calm = looks(0), storm = looks(3);
+    area = 0;
+    if (storm.some(look => look !== "warship") || calm.includes("warship")) return "the warship is in the wrong place";
+    if (new Set(calm).size !== 4) return "some wrecks never come up";
+    return calm.every((look, i) => look !== calm[i - 1]) || "the same one came twice in a row";
   });
   check("Clicking things plans a dive, but only as far as the diver's breath", () => {
     sailWith();

@@ -1725,20 +1725,26 @@ function bringBack(loot, news = "") {
 // The sea over a wreck, seen from the side, as hexes like an island's: row 0 is the surface, where the boat waits, and
 // the lower rows are deeper. Timbers block the way like rocks do. The wreck lies in rows 5 to 7, with its mast sticking up.
 const DIVE_START = [6, 0];
+// Each kind of wreck (drawn in wrecks.js) has its own columns where things can lie, so that nothing floats in open water.
+const WRECK_ROWS = { mast: 3, deck: 5, upper: 6, lower: 7, floor: 8 };
 const WRECK_SPOTS = {
-  mast: [[4, 3], [5, 3], [8, 3]],
-  deck: [[3, 5], [4, 5], [5, 5], [6, 5], [7, 5], [8, 5]],
-  upper: [[4, 6], [5, 6], [6, 6], [7, 6], [8, 6], [9, 6]],
-  lower: [[4, 7], [5, 7], [6, 7], [7, 7], [8, 7]],
-  floor: [[0, 8], [1, 8], [2, 8], [11, 8], [12, 8]],
+  galleon: { mast: [4, 5, 10], deck: [3, 4, 5, 6, 7, 8], upper: [4, 5, 6, 7, 8, 9], lower: [4, 5, 6, 7, 8], floor: [1, 2, 11] },
+  broken: { mast: [3, 4, 12], deck: [2, 3, 4, 8, 9, 10], upper: [2, 3, 4, 9, 10, 11], lower: [2, 3, 4, 8, 9, 10], floor: [1, 2, 6, 7, 11] },
+  bones: { mast: [4, 5, 6], deck: [3, 4, 5, 6, 7, 8, 9], upper: [3, 4, 5, 6, 7, 8, 9], lower: [3, 4, 5, 6, 7, 8, 9], floor: [1, 2, 11] },
+  longship: { mast: [4, 5, 7, 8], deck: [3, 4, 5, 6, 7, 8], upper: [3, 4, 5, 6, 7, 8, 9], lower: [4, 5, 6, 7, 8], floor: [1, 2, 11] },
+  warship: { mast: [3, 4, 6, 7, 10], deck: [3, 4, 5, 6, 7, 8], upper: [4, 5, 6, 7, 8, 9], lower: [4, 5, 6, 7, 8], floor: [1, 2, 11] },
 };
+const spotsOf = (look, place) => WRECK_SPOTS[look][place].map(c => [c, WRECK_ROWS[place]]);
+let lastLook = null;                   // the kind of wreck that was dived on last, so that the next one is different
+// The black warship is only found in the storm, and the others everywhere else.
+function pickLook() { return lastLook = area === 3 ? "warship" : pickRandom(Object.keys(WRECK_SPOTS).filter(look => look !== "warship" && look !== lastLook)); }
 const WRECK_LAYOUT = ["mast", "deck", "upper", "upper", "lower", "floor", "floor"];     // where the finds are, from the nearest
 
-function makeSea() {
+function makeSea(look = "galleon") {
   const water = new Map([[hexKey(DIVE_START), { hex: DIVE_START }]]);
   for (let r = 1; r <= 8; r++) {
     for (let c = -2; c <= 15; c++) {
-      const sand = r === 8 && (c < 0 || c > 12 || (c > 2 && c < 11)) || r === 7 && (c < -1 || c > 13);
+      const sand = r === 8 && (c < 0 || c > 12 || (c > 2 && c < 11 && !WRECK_SPOTS[look].floor.includes(c))) || r === 7 && (c < -1 || c > 13);
       if (!sand && !(c === 15 && r % 2)) water.set(hexKey([c, r]), { hex: [c, r], rock: false });
     }
   }
@@ -1747,7 +1753,7 @@ function makeSea() {
 
 // Make a wreck where everything can be reached and brought up by someone who is fresh, even without a Hook.
 // If that keeps failing, it tries with fewer timbers, and in the end it settles for what it has.
-function makeWreck({ loot, empties = 0, hidden, strange, lying = [], timbers = 0 }) {
+function makeWreck({ look = pickLook(), loot, empties = 0, hidden, strange, lying = [], timbers = 0 }) {
   const contents = [...loot];
   for (let i = 0; i < empties; i++) contents.splice(1 + Math.floor(Math.random() * contents.length), 0, null);
   const wanted = contents.map((item, i) => ({ item, place: WRECK_LAYOUT[Math.min(i, WRECK_LAYOUT.length - 1)] }));
@@ -1755,21 +1761,21 @@ function makeWreck({ loot, empties = 0, hidden, strange, lying = [], timbers = 0
   if (strange) wanted.push({ item: strange, place: pickRandom(["lower", "floor"]), strange: true });
   lying.forEach(item => wanted.push({ item, place: pickRandom(["deck", "upper"]), lying: true }));
   for (let tries = 0; ; tries++) {
-    const water = makeSea(), finds = [];
+    const water = makeSea(look), finds = [];
     for (const want of wanted) {
       // Not right beside anything else. If its own part of the wreck is full, it goes wherever there is room.
       const clear = hex => finds.every(find => find.hex[1] !== hex[1] || Math.abs(find.hex[0] - hex[0]) > 1);
-      const own = WRECK_SPOTS[want.place].filter(clear);
-      const free = own.length ? own : Object.values(WRECK_SPOTS).flat().filter(clear);
+      const own = spotsOf(look, want.place).filter(clear);
+      const free = own.length ? own : Object.keys(WRECK_ROWS).flatMap(place => spotsOf(look, place)).filter(clear);
       if (!free.length) break;
       const kind = want.strange ? pickRandom(STRANGE_BOXES) : want.item === "Chest" ? SEA_CHEST : pickRandom(WRECK_BOXES);
       finds.push({ ...want, hex: pickRandom(free), kind, opened: false });
     }
     if (finds.length < wanted.length) continue;
     const taken = finds.map(find => hexKey(find.hex));
-    const spare = [...water.values()].filter(({ hex: [c, r] }) => r >= 6 && r <= 7 && c >= 3 && c <= 9 && !taken.includes(hexKey([c, r])));
+    const spare = ["upper", "lower"].flatMap(place => spotsOf(look, place)).map(hexKey).filter(key => !taken.includes(key)).map(key => water.get(key));
     for (let i = Math.floor(tries / 50); i < timbers; i++) pickRandom(spare).rock = true;
-    if (tries > 500 || finds.every(({ hex }) => { const route = findRoute(water, DIVE_START, hex, {}); return route && route.length + hex[1] <= BREATH; })) return { water, finds };
+    if (tries > 500 || finds.every(({ hex }) => { const route = findRoute(water, DIVE_START, hex, {}); return route && route.length + hex[1] <= BREATH; })) return { look, water, finds };
   }
 }
 
@@ -1778,7 +1784,7 @@ function openDive(event, news) {
   const wreck = makeWreck({ ...event.dive, loot: [...event.dive.loot, ...bonusItems(), ...strayCoin(), ...lateFind("dive")] });
   const names = nameKinds(realFinds(luckOf(wreck.finds.map(find => find.item || "nothing"))));
   wreck.finds.forEach((find, i) => { if (find.item) find.item = names[i]; });
-  dive = { ...wreck, event, risk: islandRisk(event), plan: [], loot: [], dives: new Map(), selected: null };
+  dive = { ...wreck, seed: 1 + Math.floor(Math.random() * 999), event, risk: islandRisk(event), plan: [], loot: [], dives: new Map(), selected: null };
   dive.selected = freshest();
   for (let i = 0; i < (event.dive.sharks || 0); i++) placeShark();
   say(news + `${titleOf(event)}: Pick who dives, then click what they should swim to. Click more things to add them to the same dive, but each extra one slows them down and costs breath.`
@@ -3435,52 +3441,13 @@ function findAt(x, y) {
   return findsSeen().find(({ hex, opened }) => { const [hx, hy] = hexCentre(hex); return !opened && Math.hypot(hx - x, hy - y) < HEX; }) || null;
 }
 
+// The pictures from wrecks.js, each painted once: the boat for every sail, and the wreck that is being dived on.
+const divePictures = { boats: {}, timbers: null, wreck: null, of: null };
 function drawWreck() {
-  const block = (x, y, w, h, color) => { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); };
-  const shape = (points, color, edge = 0) => {
-    ctx.beginPath();
-    points.forEach(point => ctx.lineTo(...point));
-    ctx.closePath();
-    ctx.fillStyle = color;
-    ctx.fill();
-    if (edge) { ctx.strokeStyle = INK; ctx.lineWidth = edge; ctx.lineJoin = "round"; ctx.stroke(); }
-  };
-  // The mast stands wherever something is caught in its top.
-  const perch = dive.finds.find(find => find.hex[1] === 3), [mastX, perchY] = hexCentre(perch ? perch.hex : [5, 3]);
-  shape([[mastX - 9, 380], [mastX - 6, 196], [mastX + 6, 196], [mastX + 9, 380]], "#6b4a30", 5);
-  shape([[mastX - 96, 300], [mastX + 104, 288], [mastX + 104, 298], [mastX - 96, 310]], "#6b4a30", 5);
-  shape([[mastX - 88, 310], [mastX - 12, 306], [mastX - 14, 350], [mastX - 30, 336], [mastX - 44, 362], [mastX - 60, 334], [mastX - 80, 352]], "#a9b8a6", 4);
-  shape([[mastX + 16, 304], [mastX + 92, 299], [mastX + 84, 326], [mastX + 66, 316], [mastX + 50, 344], [mastX + 34, 322], [mastX + 20, 338]], "#a9b8a6", 4);
-  shape([[mastX - 38, perchY + 27], [mastX + 38, perchY + 27], [mastX + 30, perchY + 40], [mastX - 30, perchY + 40]], "#8a6040", 5);
-  const stump = mastX < 600 ? 800 : 440;
-  shape([[stump - 9, 380], [stump + 4, 322], [stump + 11, 334], [stump + 16, 318], [stump + 9, 380]], "#6b4a30", 5);
-
-  // The hull is cut open, so that you can see in.
-  const hull = [[262, 338], [330, 372], [880, 372], [894, 318], [972, 306], [962, 410], [926, 492], [866, 552], [402, 552], [342, 496], [300, 420]];
-  shape(hull, "#7d5638", 10);
-  shape([[306, 372], [884, 372], [906, 332], [956, 324], [946, 404], [912, 482], [858, 538], [410, 538], [356, 488], [318, 420]], "#241c2c");
-  for (let x = 380; x < 900; x += 62) block(x, 384, 8, 154, "#3a2c38");
-  // Decks, with planks missing.
-  [[318, 268, 372], [612, 272, 372], [326, 150, 430], [520, 260, 430], [820, 112, 430], [366, 200, 484], [600, 120, 484], [760, 146, 484]].forEach(([x, w, y]) => {
-    block(x, y, w, 11, INK);
-    block(x + 2, y + 2, w - 4, 6, "#94683f");
-  });
-  shape([[262, 338], [330, 372], [330, 384], [300, 384]], "#94683f", 5);
-  for (let y = 396; y < 540; y += 26) { block(312 + (y - 396) * 0.5, y, 22, 4, "#5a3c28"); block(930 - (y - 396) * 0.45, y, 18, 4, "#5a3c28"); }
-  // Her lamps are still lit.
-  [[352, 392], [672, 446], [934, 350], [540, 500]].forEach(([x, y]) => {
-    ctx.fillStyle = "rgba(255, 214, 110, 0.16)";
-    ctx.beginPath(); ctx.arc(x, y + 8, 40, 0, 2 * Math.PI); ctx.fill();
-    ctx.beginPath(); ctx.arc(x, y + 8, 24, 0, 2 * Math.PI); ctx.fill();
-    block(x - 7, y, 14, 18, INK); block(x - 4, y + 3, 8, 11, "#ffe082");
-  });
-  // Weed and rocks on the sand.
-  [[60, 540, 60], [96, 545, 40], [300, 548, 66], [985, 548, 54], [1010, 550, 80], [1140, 535, 60]].forEach(([x, y, tall]) => {
-    ctx.strokeStyle = INK; ctx.lineWidth = 11; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x - 16, y - tall / 2, x + 6, y - tall); ctx.stroke();
-    ctx.strokeStyle = "#3f8a5a"; ctx.lineWidth = 6; ctx.stroke(); ctx.lineCap = "butt";
-  });
-  shape([[1060, 560], [1072, 524], [1100, 514], [1122, 530], [1132, 560]], "#5d6a72", 5);
-  shape([[0, 560], [6, 528], [30, 520], [46, 560]], "#5d6a72", 5);
+  const { look = "galleon", seed = 1 } = dive, of = look + seed;
+  if (divePictures.of !== of) Object.assign(divePictures, { of, wreck: WRECKS.paint(look, seed) });
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(divePictures.wreck, 0, 0, BOARD_W, BOARD_H);
 }
 
 // A shark, made of big square blocks like the sea behind it. Hexes beside it are tinted red.
@@ -3511,12 +3478,12 @@ function drawShark({ hex, left }) {
 
 // The boat, waiting on the surface.
 function drawWaitingBoat() {
-  const block = (x, y, w, h, color) => { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); };
-  const x = hexCentre(DIVE_START)[0], [cloth, shade] = SAILS[area];
-  block(x - 4, 0, 8, 62, INK); block(x - 1.5, 0, 3, 62, "#8d5f3a");
-  block(x - 42, 4, 84, 40, INK); block(x - 39, 7, 78, 34, cloth); block(x + 22, 7, 12, 34, shade);
-  [[-92, 60, 184, 9], [-82, 69, 164, 14], [-68, 83, 136, 14]].forEach(([left, y, w, h]) => { block(x + left - 4, y - 3, w + 8, h + 7, INK); });
-  block(x - 92, 60, 184, 9, "#b98250"); block(x - 82, 69, 164, 14, "#8d5f3a"); block(x - 68, 83, 136, 14, "#6f4a2c");
+  const [cloth, shade] = SAILS[area], picture = divePictures.boats[cloth] = divePictures.boats[cloth] || WRECKS.boat(cloth, shade);
+  ctx.drawImage(picture, 0, 0, BOARD_W, BOARD_H);
+}
+function drawTimbers(x, y) {
+  const picture = divePictures.timbers = divePictures.timbers || WRECKS.timbers();
+  ctx.drawImage(picture, 0, 0, 40, 40, Math.round(x / 2 - 20) * 2, Math.round(y / 2 - 20) * 2, 80, 80);
 }
 
 function drawDive() {
@@ -3538,9 +3505,7 @@ function drawDive() {
     ctx.strokeStyle = "rgba(200, 240, 245, 0.2)";
     ctx.lineWidth = 2.5;
     ctx.stroke();
-    if (rock) [[-24, -15, 24, 17], [-22, 17, 23, -14]].forEach(([a, b, c, d]) => [[15, INK], [9, "#8a6040"], [3, "#b98250"]].forEach(([width, color]) => {
-      ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath(); ctx.moveTo(x + a, y + b); ctx.lineTo(x + c, y + d); ctx.stroke();
-    }));
+    if (rock) drawTimbers(x, y);
   });
   if (route.length) {
     // The way down, then the way back up for air.
